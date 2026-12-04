@@ -407,14 +407,14 @@ async function tmdb(path) {
 }
 let provP = null;
 const loadProviders = () => (provP ||= loadProvidersRaw().catch(e => { provP = null; throw e; }));
-let provNames = [], provFound = new Set(); // 진단용: TMDB가 한국에서 아는 서비스 이름들
+let provNames = [], provFound = new Set(), provIds = {}; // 진단용: TMDB가 한국에서 아는 서비스 이름들
 async function loadProvidersRaw() {
   const ids = new Set(), names = new Set();
   for (const t of ['tv', 'movie']) {
     const j = await tmdb(`/watch/providers/${t}?watch_region=KR`);
     for (const p of j.results || []) {
       names.add(p.provider_name);
-      const o = OTT.find(o => o.re.test(p.provider_name)); if (o) { provMap[p.provider_id] = o.k; ids.add(p.provider_id); provFound.add(o.k); }
+      const o = OTT.find(o => o.re.test(p.provider_name)); if (o) { provMap[p.provider_id] = o.k; ids.add(p.provider_id); provFound.add(o.k); (provIds[o.k] ||= new Set()).add(p.provider_id); }
     }
   }
   provNames = [...names].sort(); console.info('[짬 나면] TMDB 한국 서비스 목록:', provNames.join(', '));
@@ -589,6 +589,24 @@ const SECS = [
   { k: 'games', g: 'game', b: '요즘 뜨는 게임', t: '요즘 뜨는 게임', s: 'RAWG · 최근 6개월 출시작 중 많이 담긴 순' },
   { k: 'gp', g: 'game', b: '게임패스 신작', t: '게임패스 최근 출시작', s: '지금 한국 게임패스에 있는 게임 중 최신순' },
 ];
+// 서비스별 카테고리: 구독 중인 OTT마다 "○○에서 인기" (한국 작품 가중치)
+async function loadOtt(key) {
+  await loadProviders();
+  const ids = [...(provIds[key] || [])].join('|');
+  if (!ids) throw new Error(`TMDB 한국 데이터에 ${OTTK[key].name} 정보가 없어요`);
+  const q = `language=ko-KR&watch_region=KR&with_watch_providers=${ids}&with_watch_monetization_types=flatrate|ads|free&sort_by=popularity.desc`;
+  const [tv, mv] = await Promise.all([tmdb(`/discover/tv?${q}`), tmdb(`/discover/movie?${q}`)]);
+  const all = [...(tv.results || []).map(x => tmdbItem(x, 'tv')), ...(mv.results || []).map(x => tmdbItem(x, 'movie'))];
+  const raw = [...(tv.results || []), ...(mv.results || [])];
+  const w = i => (raw[i].popularity || 0) * (raw[i].original_language === 'ko' ? 2.5 : 1);
+  const list = all.map((it, i) => ({ it, w: w(i) })).sort((a, b) => b.w - a.w).slice(0, 24).map(x => x.it);
+  return withWhere(list);
+}
+const secList = () => {
+  const ott = subs().filter(k => OTTK[k] && !OTTK[k].game).map(k => ({ k: 'ott:' + k, g: 'tv', b: OTTK[k].name, t: `${OTTK[k].name}에서 인기`, s: '이 서비스에서 볼 수 있는 시리즈·영화 · 한국 작품 우선' }));
+  const i = SECS.findIndex(x => x.k === 'kmovie') + 1;
+  return [...SECS.slice(0, i), ...ott, ...SECS.slice(i)];
+};
 const norm = s => (s || '').toLowerCase().replace(/[\s:：·\-–—'’!?.,]/g, '');
 const inMine = t => [...items.values()].some(i => norm(i.title) === norm(t));
 const avail = it => (it.type === 'game' && !gp) || it.where.some(k => subs().includes(k));
@@ -615,18 +633,21 @@ const secP = {}; // 섹션별 불러오기 (한 번만, 6시간 유지)
 function loadSec(k) {
   if (secP[k] && Date.now() - secP[k].t < 6 * 36e5) return secP[k].p;
   dData.pending.add(k);
-  const p = LOADERS[k]().then(v => { dData.L[k] = v; dData.errs[k] = ''; return v; })
+  const fn = LOADERS[k] || (k.startsWith('ott:') ? () => loadOtt(k.slice(4)) : null);
+  if (!fn) return Promise.reject(new Error('unknown'));
+  const p = fn().then(v => { dData.L[k] = v; dData.errs[k] = ''; return v; })
     .catch(e => { dData.L[k] = []; dData.errs[k] = e.message; delete secP[k]; throw e; })
     .finally(() => { dData.pending.delete(k); markGP(); if (k === dSec || k === 'gp') renderDiscover(); });
   secP[k] = { t: Date.now(), p }; return p;
 }
 function renderTabs() {
-  const grp = (g, label) => `<div class="grp"><b>${label}</b>${SECS.filter(x => x.g === g).map(x => `<button type="button" class="dtab" role="tab" data-sec="${x.k}" aria-selected="${x.k === dSec}">${x.b}</button>`).join('')}</div>`;
+  const grp = (g, label) => `<div class="grp"><b>${label}</b>${secList().filter(x => x.g === g).map(x => `<button type="button" class="dtab" role="tab" data-sec="${x.k}" aria-selected="${x.k === dSec}">${x.b}</button>`).join('')}</div>`;
   $('#dTabs').innerHTML = grp('tv', '영상') + grp('game', '게임');
 }
 function renderDiscover() {
   renderSubs(); renderTabs();
-  const sec = SECS.find(x => x.k === dSec) || SECS[0];
+  const sec = secList().find(x => x.k === dSec) || SECS[0];
+  if (sec.k !== dSec) { dSec = sec.k; loadSec(dSec).catch(() => { }); }
   if (!dData || dData.pending.has(sec.k) && !dData.L[sec.k]) { $('#dLists').innerHTML = `<section class="dsec"><h2>${sec.t}<small>불러오는 중…</small></h2></section>`; return; }
   let list = dData.L[sec.k] || [];
   if (dOnlyMine) list = list.filter(avail);
