@@ -163,3 +163,5 @@ details.done summary{cursor:pointer;font-weight:700;min-height:44px;display:flex
 .dtab[aria-selected=true]{background:#f4f1ff;color:#1b1530;border-color:#f4f1ff;font-weight:700}
 .dsec h2 small a{color:inherit}
 .subsnote{margin-top:10px;font-size:13px;color:#ffd2c8;max-width:80ch}.subsnote summary{cursor:pointer;color:#c9c2e6;margin-top:4px}
+.dtabs .grp.sub{margin-top:4px;padding:8px 10px;border-radius:16px;background:rgba(255,255,255,.07)}.dtab.s{min-height:38px;font-size:14px}
+.subs::before{content:'내 구독';font-size:13px;color:#c9c2e6;align-self:center;min-width:2.6em;margin-right:2px}

@@ -590,13 +590,13 @@ const SECS = [
   { k: 'gp', g: 'game', b: '게임패스 신작', t: '게임패스 최근 출시작', s: '지금 한국 게임패스에 있는 게임 중 최신순' },
 ];
 // 서비스별 카테고리: 구독 중인 OTT마다 "○○에서 인기" (한국 작품 가중치)
-async function loadOtt(key) {
+async function loadOtt(key, mode = 'new') {
   await loadProviders();
   const ids = [...(provIds[key] || [])].join('|');
   if (!ids) throw new Error(`TMDB 한국 데이터에 ${OTTK[key].name} 정보가 없어요`);
   // 최신: 시리즈는 최근 6개월 안에 회차가 나온 것, 영화는 최근 18개월 안에 공개된 것
   const base = `language=ko-KR&watch_region=KR&with_watch_providers=${ids}&with_watch_monetization_types=flatrate|ads|free&sort_by=popularity.desc`;
-  const tvQ = `${base}&air_date.gte=${ymdOff(6)}`, mvQ = `${base}&primary_release_date.gte=${ymdOff(18)}`;
+  const tvQ = mode === 'new' ? `${base}&air_date.gte=${ymdOff(6)}` : base, mvQ = mode === 'new' ? `${base}&primary_release_date.gte=${ymdOff(18)}` : base;
   const [tvKo, mvKo, tvAll, mvAll] = await Promise.all([
     tmdb(`/discover/tv?${tvQ}&with_original_language=ko`), tmdb(`/discover/movie?${mvQ}&with_original_language=ko`),
     tmdb(`/discover/tv?${tvQ}`), tmdb(`/discover/movie?${mvQ}`),
@@ -610,11 +610,29 @@ async function loadOtt(key) {
   const other = pick(tvAll, mvAll, 40).filter(([x, t]) => x.original_language !== 'ko' && !seen.has(t + x.id)).slice(0, 24 - ko.length >= 8 ? 24 - ko.length : 8);
   return withWhere([...ko, ...other].map(([x, t]) => tmdbItem(x, t)));
 }
-const secList = () => {
-  const ott = subs().filter(k => OTTK[k] && !OTTK[k].game).map(k => ({ k: 'ott:' + k, g: 'tv', b: OTTK[k].name, t: `${OTTK[k].name}에서 인기`, s: '최근 6개월 방영 시리즈 · 최근 1년 반 영화 · 한국 작품 먼저' }));
-  const i = SECS.findIndex(x => x.k === 'kmovie') + 1;
-  return [...SECS.slice(0, i), ...ott, ...SECS.slice(i)];
+// 2단 구조: 출처(그룹) → 세부 기준
+const groups = () => {
+  const ott = subs().filter(k => OTTK[k] && !OTTK[k].game).map(k => ({
+    id: k, g: 'tv', b: OTTK[k].name,
+    items: [...(k === 'netflix' ? [{ k: 'nf', b: '한국 Top 10' }] : []), { k: `ott:${k}:new`, b: '최신작' }, { k: `ott:${k}:all`, b: '전체 인기' }]
+  }));
+  return [...ott,
+    { id: 'korea', g: 'tv', b: '한국 작품', items: [...(subs().includes('netflix') ? [] : [{ k: 'nf', b: '넷플릭스 Top 10' }]), { k: 'kdrama', b: '드라마·예능' }, { k: 'kmovie', b: '영화' }] },
+    { id: 'taste', g: 'tv', b: '내 취향', items: [{ k: 'taste', b: '비슷한 작품' }] },
+    { id: 'world', g: 'tv', b: '전 세계 화제', items: [{ k: 'trend', b: '이번 주' }] },
+    { id: 'gpg', g: 'game', b: '게임패스', items: [{ k: 'gpHot', b: '인기작' }, { k: 'gp', b: '최근 출시' }] },
+    { id: 'steam', g: 'game', b: '스팀', items: [{ k: 'steamTop', b: '최다 플레이' }, { k: 'steamSell', b: '최고 판매' }] },
+    { id: 'rawg', g: 'game', b: '요즘 뜨는 게임', items: [{ k: 'games', b: '최근 6개월' }] },
+    { id: 'tasteG', g: 'game', b: '내 취향', items: [{ k: 'tasteG', b: '비슷한 게임' }] },
+  ];
 };
+const secInfo = k => {
+  const m = k.match(/^ott:(\w+):(new|all)$/);
+  if (m) return { k, t: `${OTTK[m[1]].name} ${m[2] === 'new' ? '최신작' : '전체 인기'}`, s: m[2] === 'new' ? '최근 6개월 방영 시리즈 · 최근 1년 반 영화 · 한국 작품 먼저' : '인기순 · 한국 작품 먼저' };
+  return SECS.find(x => x.k === k);
+};
+const groupOf = k => groups().find(g => g.items.some(i => i.k === k));
+let lastSub = (() => { try { return JSON.parse(localStorage.getItem('jjam-dsub') || '{}'); } catch (e) { return {}; } })();
 const norm = s => (s || '').toLowerCase().replace(/[\s:：·\-–—'’!?.,]/g, '');
 const inMine = t => [...items.values()].some(i => norm(i.title) === norm(t));
 const avail = it => (it.type === 'game' && !gp) || it.where.some(k => subs().includes(k));
@@ -641,7 +659,8 @@ const secP = {}; // 섹션별 불러오기 (한 번만, 6시간 유지)
 function loadSec(k) {
   if (secP[k] && Date.now() - secP[k].t < 6 * 36e5) return secP[k].p;
   dData.pending.add(k);
-  const fn = LOADERS[k] || (k.startsWith('ott:') ? () => loadOtt(k.slice(4)) : null);
+  const om = k.match(/^ott:(\w+):(new|all)$/);
+  const fn = LOADERS[k] || (om ? () => loadOtt(om[1], om[2]) : null);
   if (!fn) return Promise.reject(new Error('unknown'));
   const p = fn().then(v => { dData.L[k] = v; dData.errs[k] = ''; return v; })
     .catch(e => { dData.L[k] = []; dData.errs[k] = e.message; delete secP[k]; throw e; })
@@ -649,13 +668,15 @@ function loadSec(k) {
   secP[k] = { t: Date.now(), p }; return p;
 }
 function renderTabs() {
-  const grp = (g, label) => `<div class="grp"><b>${label}</b>${secList().filter(x => x.g === g).map(x => `<button type="button" class="dtab" role="tab" data-sec="${x.k}" aria-selected="${x.k === dSec}">${x.b}</button>`).join('')}</div>`;
-  $('#dTabs').innerHTML = grp('tv', '영상') + grp('game', '게임');
+  const cur = groupOf(dSec);
+  const row = (g, label) => `<div class="grp"><b>${label}</b>${groups().filter(x => x.g === g).map(x => `<button type="button" class="dtab" role="tab" data-grp="${x.id}" aria-selected="${x === cur || x.id === cur?.id}">${x.b}</button>`).join('')}</div>`;
+  const subRow = cur && cur.items.length > 1 ? `<div class="grp sub"><b>${esc(cur.b)}</b>${cur.items.map(i => `<button type="button" class="dtab s" data-sec="${i.k}" aria-selected="${i.k === dSec}">${i.b}</button>`).join('')}</div>` : '';
+  $('#dTabs').innerHTML = row('tv', '영상') + row('game', '게임') + subRow;
 }
 function renderDiscover() {
   renderSubs(); renderTabs();
-  const sec = secList().find(x => x.k === dSec) || SECS[0];
-  if (sec.k !== dSec) { dSec = sec.k; loadSec(dSec).catch(() => { }); }
+  if (!groupOf(dSec)) { dSec = groups()[0].items[0].k; loadSec(dSec).catch(() => { }); }
+  const sec = secInfo(dSec);
   if (!dData || dData.pending.has(sec.k) && !dData.L[sec.k]) { $('#dLists').innerHTML = `<section class="dsec"><h2>${sec.t}<small>불러오는 중…</small></h2></section>`; return; }
   let list = dData.L[sec.k] || [];
   if (dOnlyMine) list = list.filter(avail);
@@ -672,8 +693,11 @@ function openDiscover() {
   loadSec('gp').catch(() => { }); // 게임 카드의 게임패스 표시용 (하루 캐시)
 }
 $('#dTabs').addEventListener('click', e => {
-  const b = e.target.closest('[data-sec]'); if (!b) return;
-  dSec = b.dataset.sec; try { localStorage.setItem('jjam-dsec', dSec); } catch (err) { }
+  const gb = e.target.closest('[data-grp]'), sb_ = e.target.closest('[data-sec]');
+  if (gb) { const g = groups().find(x => x.id === gb.dataset.grp); dSec = (g.items.find(i => i.k === lastSub[g.id]) || g.items[0]).k; }
+  else if (sb_) dSec = sb_.dataset.sec; else return;
+  const g = groupOf(dSec); if (g) lastSub[g.id] = dSec;
+  try { localStorage.setItem('jjam-dsec', dSec); localStorage.setItem('jjam-dsub', JSON.stringify(lastSub)); } catch (err) { }
   renderDiscover(); loadSec(dSec).catch(() => { });
 });
 async function addFromDiscover(key) {
