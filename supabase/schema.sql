@@ -26,6 +26,11 @@ drop policy if exists "settings: own row" on public.settings;
 create policy "settings: own row" on public.settings
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
+-- 2-1) 로그인한 사용자에게 테이블 접근 권한 (RLS가 본인 행만 허용)
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.items    to authenticated;
+grant select, insert, update, delete on public.settings to authenticated;
+
 -- 3) 실시간 동기화 (폰에서 바꾸면 PC에 바로 반영)
 do $$ begin
   alter publication supabase_realtime add table public.items;
@@ -50,3 +55,6 @@ drop policy if exists "covers: delete own" on storage.objects;
 create policy "covers: delete own" on storage.objects
   for delete to authenticated
   using (bucket_id = 'covers' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- 새 테이블을 API가 바로 인식하도록
+notify pgrst, 'reload schema';
