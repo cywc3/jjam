@@ -226,22 +226,24 @@ function bump(id) {
   const np = m ? p.slice(0, m.index) + (+m[1] + 1) + p.slice(m.index + m[1].length) : '1화';
   patch(id, { prog: np }); toast(`${it.title.slice(0, 14)} · ${np}`, '되돌리기', () => patch(id, { prog: p }));
 }
-let lp = null, lpFired = false, sx = 0, sy = 0;
+let lp = null, lpAt = 0, sx = 0, sy = 0; // lpAt: 길게 눌러 편집을 연 시각
 document.addEventListener('pointerdown', e => {
   const p = e.target.closest('.poster'); if (!p || e.target.closest('.plus') || e.button > 0) return;
-  lpFired = false; sx = e.clientX; sy = e.clientY; p.classList.add('press');
-  lp = setTimeout(() => { lpFired = true; p.classList.remove('press'); navigator.vibrate?.(15); openEdit(p.dataset.id); }, 500);
+  sx = e.clientX; sy = e.clientY; p.classList.add('press');
+  lp = setTimeout(() => { lpAt = Date.now(); p.classList.remove('press'); navigator.vibrate?.(15); openEdit(p.dataset.id); }, 500);
 });
 const cancelLp = () => { clearTimeout(lp); document.querySelectorAll('.press').forEach(x => x.classList.remove('press')); };
 document.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 10) cancelLp(); });
 ['pointerup', 'pointercancel', 'scroll'].forEach(t => document.addEventListener(t, cancelLp, true));
-document.addEventListener('contextmenu', e => { const p = e.target.closest('.poster'); if (!p) return; e.preventDefault(); cancelLp(); if (!lpFired) openEdit(p.dataset.id); lpFired = true; });
+// 우클릭은 항상 편집 열기. 단, 터치 길게 누르기로 방금 열었으면 중복으로 열지 않음
+document.addEventListener('contextmenu', e => { const p = e.target.closest('.poster'); if (!p) return; e.preventDefault(); cancelLp(); if (Date.now() - lpAt > 800) openEdit(p.dataset.id); });
 document.addEventListener('click', e => {
   const pb = e.target.closest('[data-plus]'); if (pb) { e.stopPropagation(); return bump(pb.dataset.plus); }
   const ed = e.target.closest('[data-edit]'); if (ed) return openEdit(ed.dataset.edit);
   const pk = e.target.closest('[data-pick]'); if (pk) { const x = lastResults[+pk.dataset.pick]; if (x && editId) { applyPick(editId, x, false); toast('표지를 바꿨어요'); } return; }
   const p = e.target.closest('.poster'); if (!p) return;
-  if (lpFired) { lpFired = false; return; } cycle(p.dataset.id);
+  if (Date.now() - lpAt < 800) return; // 길게 누르고 뗀 직후의 클릭은 상태 변경 안 함
+  cycle(p.dataset.id);
 });
 document.addEventListener('keydown', e => {
   const p = e.target.closest?.('.poster'); if (!p) return;
