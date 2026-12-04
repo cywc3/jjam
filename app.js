@@ -365,7 +365,7 @@ $('#setBtn').addEventListener('click', () => {
 $('#setClose').addEventListener('click', () => $('#setDlg').classList.remove('on'));
 $('#setDlg').addEventListener('click', e => { if (e.target.id === 'setDlg') $('#setDlg').classList.remove('on'); });
 $('#setForm').addEventListener('submit', async e => {
-  e.preventDefault(); settings = { ...settings, tmdb: $('#sTmdb').value.trim(), rawg: $('#sRawg').value.trim(), auto: $('#sAuto').checked }; dData = null;
+  e.preventDefault(); settings = { ...settings, tmdb: $('#sTmdb').value.trim(), rawg: $('#sRawg').value.trim(), auto: $('#sAuto').checked }; dData = null; for (const k in secP) delete secP[k];
   await saveSettings(); $('#setDlg').classList.remove('on');
 });
 $('#logoutBtn').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
@@ -396,7 +396,7 @@ const OTT = [
 ];
 const OTTK = Object.fromEntries(OTT.map(o => [o.k, o]));
 const DEFAULT_SUBS = ['netflix', 'disney', 'coupang', 'gamepass'];
-let dKind = 'all', dOnlyMine = false, dData = null, dLoadedAt = 0, provMap = {}, gp = null; // gp: 게임패스 목록(불러오면 배열)
+let dOnlyMine = false, dData = null, provMap = {}, gp = null; // gp: 게임패스 목록(불러오면 배열)
 const subs = () => settings.subs || DEFAULT_SUBS;
 
 async function tmdb(path) {
@@ -416,7 +416,7 @@ async function loadProvidersRaw() {
   return [...ids];
 }
 // 작품별 "한국에서 어디서 볼 수 있나" (하루 캐시)
-function wpCache() { try { return JSON.parse(localStorage.getItem('jjam-wp') || '{}'); } catch (e) { return {}; } }
+function wpCache() { try { localStorage.removeItem('jjam-wp'); return JSON.parse(localStorage.getItem('jjam-wp2') || '{}'); } catch (e) { return {}; } }
 async function whereFor(type, id, cache) {
   const key = type + ':' + id, hit = cache[key];
   if (hit && Date.now() - hit.t < 864e5) return hit.k;
@@ -481,9 +481,10 @@ function markGP() {
   dData.L.gpHot = ['steamTop', 'steamSell', 'games'].flatMap(k => dData.L[k] || []).filter(it => it.where.includes('gamepass') && !seen.has(gpNorm(it.title)) && seen.add(gpNorm(it.title))).slice(0, 20);
 }
 async function withWhere(list) {
+  await loadProviders(); // 서비스 목록(provMap)이 먼저 있어야 "어디서 볼 수 있나"를 맞게 판별
   const cache = wpCache();
   for (let i = 0; i < list.length; i += 8) await Promise.all(list.slice(i, i + 8).map(async it => { try { it.where = await whereFor(it.type, it.id, cache); } catch (e) { } }));
-  try { localStorage.setItem('jjam-wp', JSON.stringify(cache)); } catch (e) { }
+  try { localStorage.setItem('jjam-wp2', JSON.stringify(cache)); } catch (e) { }
   return list;
 }
 async function tasteSeeds(kind) {
@@ -498,10 +499,11 @@ const LOADERS = {
       const type = /tv/i.test(x.category) ? 'tv' : 'movie';
       try {
         const r = (await tmdb(`/search/${type}?query=${encodeURIComponent(x.title)}&language=ko-KR`)).results?.[0];
-        if (r) { const it = tmdbItem(r, type); it.rank = `${type === 'tv' ? 'TV' : '영화'} ${x.rank}위`; it.overview = (x.season ? x.season + ' · ' : '') + `Top 10 ${x.weeks}주째 · ` + it.overview; it.where = ['netflix']; out.push(it); }
+        if (r) { const it = tmdbItem(r, type); it.rank = `${type === 'tv' ? 'TV' : '영화'} ${x.rank}위`; it.overview = (x.season ? x.season + ' · ' : '') + `Top 10 ${x.weeks}주째 · ` + it.overview; out.push(it); }
       } catch (e) { }
     }
-    dData.nfWeek = d.week; return out.sort((a, b) => (a.type === b.type ? 0 : a.type === 'tv' ? -1 : 1));
+    dData.nfWeek = d.week; await withWhere(out); for (const it of out) if (!it.where.includes('netflix')) it.where.unshift('netflix');
+    return out.sort((a, b) => (a.type === b.type ? 0 : a.type === 'tv' ? -1 : 1));
   },
   async kdrama() { return withWhere(((await tmdb(`/discover/tv?language=ko-KR&with_original_language=ko&sort_by=popularity.desc&first_air_date.gte=${ymdOff(24)}&without_genres=10763,10767`)).results || []).slice(0, 20).map(x => tmdbItem(x, 'tv'))); },
   async kmovie() { return withWhere(((await tmdb(`/discover/movie?language=ko-KR&with_original_language=ko&sort_by=popularity.desc&primary_release_date.gte=${ymdOff(24)}`)).results || []).slice(0, 20).map(x => tmdbItem(x, 'movie'))); },
@@ -542,6 +544,10 @@ const LOADERS = {
     return ((await rawg(`/games?genres=${top.join(',')}&dates=${ymdOff(36)},${ymdOff(0)}&ordering=-added&metacritic=75,100&page_size=25`)).results || [])
       .filter(x => x.background_image && !inMine(x.name)).slice(0, 20).map(x => { const it = rawgItem(x); it.overview = '내 게임과 같은 장르 · ' + it.overview; return it; });
   },
+  async gpHot() {
+    await Promise.all(['gp', 'steamTop', 'steamSell', 'games'].map(k => loadSec(k).catch(() => { })));
+    markGP(); return dData.L.gpHot || [];
+  },
   async gp() {
     const games = await loadGamePass();
     gp = games; gpNames = new Set(games.flatMap(g => [gpNorm(g.title), gpNorm(g.titleEn)]));
@@ -551,19 +557,19 @@ const LOADERS = {
   },
 };
 const SECS = [
-  { k: 'nf', t: '넷플릭스 한국 Top 10', s: '넷플릭스 공식 주간 순위' },
-  { k: 'kdrama', t: '한국 드라마·예능 인기', s: '최근 2년 한국 작품 인기순' },
-  { k: 'kmovie', t: '한국 영화 인기', s: '최근 2년 한국 영화 인기순' },
-  { k: 'taste', t: '내가 담은 것과 비슷한 작품', s: '다 봤거나 보는 중인 작품 기준' },
-  { k: 'trend', t: '이번 주 전 세계 화제', s: 'TMDB 트렌딩' },
-  { k: 'krtv', t: '국내 OTT 시리즈 인기', s: '국내 OTT에서 볼 수 있는 것 중 전 세계 인기순' },
-  { k: 'krmovie', t: '국내 OTT 영화 인기', s: '국내 OTT에서 볼 수 있는 것 중 전 세계 인기순' },
-  { k: 'gpHot', t: '게임패스로 바로 할 수 있는 인기작', s: '스팀·RAWG 인기 순위 중 게임패스에 있는 것' },
-  { k: 'steamTop', t: '스팀 최다 플레이', s: '지금 동시접속자 순' },
-  { k: 'steamSell', t: '스팀 최고 판매', s: '스팀 한국 스토어 기준' },
-  { k: 'tasteG', t: '내 게임과 비슷한 게임', s: '담아둔 게임의 장르 기준 · 평점 75+' },
-  { k: 'games', t: '요즘 뜨는 게임', s: 'RAWG · 최근 6개월 출시작 중 많이 담긴 순' },
-  { k: 'gp', t: '게임패스 최근 출시작', s: '지금 한국 게임패스에 있는 게임 중 최신순' },
+  { k: 'nf', g: 'tv', b: '넷플릭스 Top 10', t: '넷플릭스 한국 Top 10', s: '넷플릭스 공식 주간 순위' },
+  { k: 'kdrama', g: 'tv', b: '한국 드라마·예능', t: '한국 드라마·예능 인기', s: '최근 2년 한국 작품 인기순' },
+  { k: 'kmovie', g: 'tv', b: '한국 영화', t: '한국 영화 인기', s: '최근 2년 한국 영화 인기순' },
+  { k: 'taste', g: 'tv', b: '내 취향', t: '내가 담은 것과 비슷한 작품', s: '다 봤거나 보는 중인 작품 기준' },
+  { k: 'trend', g: 'tv', b: '전 세계 화제', t: '이번 주 전 세계 화제', s: 'TMDB 트렌딩' },
+  { k: 'krtv', g: 'tv', b: 'OTT 시리즈', t: '국내 OTT 시리즈 인기', s: '국내 OTT에서 볼 수 있는 것 중 전 세계 인기순' },
+  { k: 'krmovie', g: 'tv', b: 'OTT 영화', t: '국내 OTT 영화 인기', s: '국내 OTT에서 볼 수 있는 것 중 전 세계 인기순' },
+  { k: 'gpHot', g: 'game', b: '게임패스 인기작', t: '게임패스로 바로 할 수 있는 인기작', s: '스팀·RAWG 인기 순위 중 게임패스에 있는 것' },
+  { k: 'steamTop', g: 'game', b: '스팀 최다 플레이', t: '스팀 최다 플레이', s: '지금 동시접속자 순' },
+  { k: 'steamSell', g: 'game', b: '스팀 최고 판매', t: '스팀 최고 판매', s: '스팀 한국 스토어 기준' },
+  { k: 'tasteG', g: 'game', b: '내 취향', t: '내 게임과 비슷한 게임', s: '담아둔 게임의 장르 기준 · 평점 75+' },
+  { k: 'games', g: 'game', b: '요즘 뜨는 게임', t: '요즘 뜨는 게임', s: 'RAWG · 최근 6개월 출시작 중 많이 담긴 순' },
+  { k: 'gp', g: 'game', b: '게임패스 신작', t: '게임패스 최근 출시작', s: '지금 한국 게임패스에 있는 게임 중 최신순' },
 ];
 const norm = s => (s || '').toLowerCase().replace(/[\s:：·\-–—'’!?.,]/g, '');
 const inMine = t => [...items.values()].some(i => norm(i.title) === norm(t));
@@ -582,43 +588,43 @@ function dcard(it, n) {
     ${where}${it.overview ? `<div class="dover">${esc(it.overview)}</div>` : ''}
   </div>`;
 }
-const GAME_SECS = new Set(['gpHot', 'steamTop', 'steamSell', 'tasteG', 'games', 'gp']);
+let dSec = (() => { try { return localStorage.getItem('jjam-dsec') || 'nf'; } catch (e) { return 'nf'; } })();
+const secP = {}; // 섹션별 불러오기 (한 번만, 6시간 유지)
+function loadSec(k) {
+  if (secP[k] && Date.now() - secP[k].t < 6 * 36e5) return secP[k].p;
+  dData.pending.add(k);
+  const p = LOADERS[k]().then(v => { dData.L[k] = v; dData.errs[k] = ''; return v; })
+    .catch(e => { dData.L[k] = []; dData.errs[k] = e.message; delete secP[k]; throw e; })
+    .finally(() => { dData.pending.delete(k); markGP(); if (k === dSec || k === 'gp') renderDiscover(); });
+  secP[k] = { t: Date.now(), p }; return p;
+}
+function renderTabs() {
+  const grp = (g, label) => `<div class="grp"><b>${label}</b>${SECS.filter(x => x.g === g).map(x => `<button type="button" class="dtab" role="tab" data-sec="${x.k}" aria-selected="${x.k === dSec}">${x.b}</button>`).join('')}</div>`;
+  $('#dTabs').innerHTML = grp('tv', '영상') + grp('game', '게임');
+}
 function renderDiscover() {
-  renderSubs();
-  if (!dData) { $('#dLists').innerHTML = '<p class="dmsg">불러오는 중…</p>'; return; }
-  const { L, errs, pending } = dData;
-  const html = SECS.map(sec => {
-    if (dKind !== 'all' && (dKind === 'game') !== GAME_SECS.has(sec.k)) return '';
-    if (pending.has(sec.k)) return `<section class="dsec"><h2>${sec.t}<small>불러오는 중…</small></h2></section>`;
-    let list = (L[sec.k] || []).filter(it => dKind === 'all' || it.type === dKind);
-    if (dOnlyMine) list = list.filter(avail);
-    if (!list.length) return '';
-    const sub = sec.k === 'nf' && dData.nfWeek ? `${sec.s} · ${dData.nfWeek} 주` : sec.s;
-    return `<section class="dsec"><h2>${sec.t}<small>${sub}</small></h2><div class="dgrid">${list.map((it, i) => dcard(it, i + 1)).join('')}</div></section>`;
-  }).join('');
-  const msgs = [...new Set(errs)];
-  $('#dLists').innerHTML = (html || '<p class="dmsg">조건에 맞는 작품이 없어요.</p>') + msgs.map(e => `<p class="dmsg">${esc(e)}</p>`).join('');
+  renderSubs(); renderTabs();
+  const sec = SECS.find(x => x.k === dSec) || SECS[0];
+  if (!dData || dData.pending.has(sec.k) && !dData.L[sec.k]) { $('#dLists').innerHTML = `<section class="dsec"><h2>${sec.t}<small>불러오는 중…</small></h2></section>`; return; }
+  let list = dData.L[sec.k] || [];
+  if (dOnlyMine) list = list.filter(avail);
+  const sub = sec.k === 'nf' && dData.nfWeek ? `${sec.s} · ${dData.nfWeek} 주` : sec.s;
+  const empty = dData.errs[sec.k] ? esc(dData.errs[sec.k])
+    : (sec.k === 'taste' || sec.k === 'tasteG') && !(dData.L[sec.k] || []).length ? '목록에 작품을 담고 "하는 중"이나 "다 했음"으로 바꾸면 비슷한 걸 찾아드려요.'
+    : dOnlyMine ? '내 구독에서 볼 수 있는 작품이 없어요.' : '보여줄 작품이 없어요.';
+  $('#dLists').innerHTML = `<section class="dsec"><h2>${sec.t}<small>${sub}</small></h2>${list.length ? `<div class="dgrid">${list.map((it, i) => dcard(it, i + 1)).join('')}</div>` : `<p class="dmsg">${empty}</p>`}</section>`;
 }
-let rdTimer; const renderSoon = () => { clearTimeout(rdTimer); rdTimer = setTimeout(renderDiscover, 120); };
-async function openDiscover() {
-  if (dData && Date.now() - dLoadedAt < 6 * 36e5) return renderDiscover();
-  dLoadedAt = Date.now();
-  dData = { L: {}, errs: [], pending: new Set([...Object.keys(LOADERS), 'gpHot']) };
-  for (const k in fnMemo) delete fnMemo[k];
+function openDiscover() {
+  if (!dData) dData = { L: {}, errs: {}, pending: new Set() };
   renderDiscover();
-  const NAMES = { nf: '넷플릭스 Top 10', steamTop: '스팀', steamSell: '스팀', gp: '게임패스' };
-  const run = async k => {
-    try { dData.L[k] = await LOADERS[k](); }
-    catch (e) { dData.L[k] = []; dData.errs.push((NAMES[k] ? NAMES[k] + ': ' : '') + e.message); }
-    dData.pending.delete(k); markGP(); renderSoon();
-  };
-  // TMDB 쪽과 게임 쪽을 나란히, 각 묶음 안에서는 2~3개씩
-  await Promise.all([
-    (async () => { await Promise.all(['nf', 'kdrama', 'kmovie'].map(run)); await Promise.all(['taste', 'trend'].map(run)); await Promise.all(['krtv', 'krmovie'].map(run)); })(),
-    (async () => { await Promise.all(['gp', 'steamTop', 'games'].map(run)); await Promise.all(['steamSell', 'tasteG'].map(run)); })(),
-  ]);
-  dData.pending.delete('gpHot'); markGP(); renderDiscover();
+  loadSec(dSec).catch(() => { });
+  loadSec('gp').catch(() => { }); // 게임 카드의 게임패스 표시용 (하루 캐시)
 }
+$('#dTabs').addEventListener('click', e => {
+  const b = e.target.closest('[data-sec]'); if (!b) return;
+  dSec = b.dataset.sec; try { localStorage.setItem('jjam-dsec', dSec); } catch (err) { }
+  renderDiscover(); loadSec(dSec).catch(() => { });
+});
 async function addFromDiscover(key) {
   const [src, type, id] = key.split(':');
   const it = Object.values(dData?.L || {}).flat().find(x => x.src === src && x.type === type && String(x.id) === id); if (!it || inMine(it.title)) return;
@@ -636,7 +642,6 @@ $('#subs').addEventListener('click', e => {
   settings.subs = OTT.map(o => o.k).filter(k => s.has(k)); renderDiscover();
   clearTimeout(subsTimer); subsTimer = setTimeout(() => saveSettings(true), 800);
 });
-$('#dKind').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; dKind = b.dataset.k; seg($('#dKind'), dKind, 'data-k'); renderDiscover(); });
 $('#dOnlyMine').addEventListener('change', e => { dOnlyMine = e.target.checked; renderDiscover(); });
 document.addEventListener('click', e => { const b = e.target.closest('[data-dadd]'); if (b && !b.disabled) addFromDiscover(b.dataset.dadd); });
 function route() {
