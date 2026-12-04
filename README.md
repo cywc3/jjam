@@ -23,6 +23,11 @@
 4. **Project Settings → API** 에서 Project URL 과 `anon`(또는 publishable) 키를 복사해
    `config.js` 에 넣고 커밋 (이 키는 공개용이에요. 데이터는 RLS로 본인만 접근)
 
+### 1-1. 게임패스 함수 (요즘 뜨는 것 탭의 게임패스 표시용)
+Supabase **Edge Functions → Deploy a new function → Via Editor** → 이름 `gamepass` →
+`supabase/functions/gamepass/index.ts` 내용 붙여넣고 Deploy.
+(게임패스 목록 주소가 브라우저 직접 호출을 막아서, 이 함수가 ID 목록만 대신 받아줘요)
+
 ### 2. GitHub Pages
 레포 **Settings → Pages → Build and deployment → Deploy from a branch → `main` / root** → Save.
 1~2분 뒤 `https://<github아이디>.github.io/<레포이름>/` 에서 열려요.

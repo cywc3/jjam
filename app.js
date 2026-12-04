@@ -391,10 +391,11 @@ const OTT = [
   { k: 'watcha', name: '왓챠', c: '#ff0558', re: /watcha/i },
   { k: 'apple', name: '애플TV+', c: '#444', re: /apple tv/i },
   { k: 'prime', name: '프라임 비디오', c: '#00a8e1', re: /amazon prime|prime video/i },
+  { k: 'gamepass', name: '게임패스', c: '#107c10', re: /(?!)/, game: true },
 ];
 const OTTK = Object.fromEntries(OTT.map(o => [o.k, o]));
-const DEFAULT_SUBS = ['netflix', 'disney', 'coupang'];
-let dKind = 'all', dOnlyMine = false, dData = null, dLoadedAt = 0, provMap = {};
+const DEFAULT_SUBS = ['netflix', 'disney', 'coupang', 'gamepass'];
+let dKind = 'all', dOnlyMine = false, dData = null, dLoadedAt = 0, provMap = {}, gp = null; // gp: 게임패스 목록(불러오면 배열)
 const subs = () => settings.subs || DEFAULT_SUBS;
 
 async function tmdb(path) {
@@ -426,6 +427,25 @@ const tmdbItem = (x, type) => ({
   img: x.poster_path ? 'https://image.tmdb.org/t/p/w342' + x.poster_path : '', big: x.poster_path ? 'https://image.tmdb.org/t/p/w500' + x.poster_path : '',
   overview: x.overview || '', genre_ids: x.genre_ids || [], where: []
 });
+// 게임패스(한국): ID 목록은 Supabase 함수가, 이름·이미지는 브라우저가 MS 스토어에서 직접 (하루 캐시)
+const gpNorm = s => norm((s || '').replace(/[™®©]/g, '').replace(/\((?:pc|windows|xbox[^)]*|game preview)\)/ig, '').replace(/\b(for windows( 10)?|xbox series x\|s|xbox one|standard edition|pc)\b/ig, ''));
+async function loadGamePass() {
+  try { const c = JSON.parse(localStorage.getItem('jjam-gp') || 'null'); if (c && Date.now() - c.t < 864e5 && c.games?.length) return c.games; } catch (e) { }
+  const { data, error } = await sb.functions.invoke('gamepass', { method: 'GET' });
+  if (error || !data || data.error) throw new Error('게임패스 목록을 못 받았어요' + (error ? ': ' + error.message : ''));
+  const all = [...new Set([...(data.pc || []), ...(data.console || [])])], prods = [];
+  const chunks = []; for (let i = 0; i < all.length; i += 20) chunks.push(all.slice(i, i + 20));
+  for (let i = 0; i < chunks.length; i += 5) await Promise.all(chunks.slice(i, i + 5).map(async ch => {
+    try { const r = await fetch(`https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=${ch.join(',')}&market=KR&languages=ko-kr,en-us`); if (r.ok) prods.push(...((await r.json()).Products || [])); } catch (e) { }
+  }));
+  const img = list => { for (const p of ['Poster', 'BoxArt', 'SuperHeroArt', 'Tile']) { const m = (list || []).find(x => x.ImagePurpose === p); if (m) return 'https:' + m.Uri.replace(/^https?:/, ''); } return ''; };
+  const games = prods.map(p => {
+    const L = p.LocalizedProperties || [], ko = L.find(l => /ko/i.test(l.Language || '')) || L[0] || {}, en = L.find(l => /en/i.test(l.Language || '')) || ko;
+    return { id: p.ProductId, title: ko.ProductTitle || en.ProductTitle, titleEn: en.ProductTitle || ko.ProductTitle, img: img(ko.Images || en.Images), released: (p.MarketProperties?.[0]?.OriginalReleaseDate || '').slice(0, 10), pc: (data.pc || []).includes(p.ProductId), console: (data.console || []).includes(p.ProductId) };
+  }).filter(g => g.title);
+  try { localStorage.setItem('jjam-gp', JSON.stringify({ t: Date.now(), games })); } catch (e) { }
+  return games;
+}
 async function loadDiscover() {
   const L = { trend: [], krtv: [], krmovie: [], games: [] }, errs = [];
   try {
@@ -455,6 +475,14 @@ async function loadDiscover() {
       }));
     } catch (e) { errs.push(e.message); }
   } else errs.push('게임 추천은 ⚙ 설정에서 RAWG 키를 넣으면 보여요');
+  try {
+    gp = await loadGamePass();
+    const names = new Set(gp.flatMap(g => [gpNorm(g.title), gpNorm(g.titleEn)]));
+    for (const g of L.games) g.where = names.has(gpNorm(g.title)) ? ['gamepass'] : [];
+    const today = new Date().toISOString().slice(0, 10);
+    L.gp = gp.filter(g => g.released && g.released <= today).sort((a, b) => b.released.localeCompare(a.released)).slice(0, 20)
+      .map(g => ({ src: 'gp', type: 'game', id: g.id, title: g.title.replace(/[™®]/g, '').replace(/\s*(?:for windows(?: 10)?|\((?:pc|windows)\))\s*$/i, ''), year: g.released.slice(0, 4), img: g.img, big: g.img, overview: [g.pc && 'PC', g.console && '콘솔'].filter(Boolean).join(' · '), genres: [], where: ['gamepass'], poster: true }));
+  } catch (e) { gp = null; errs.push(e.message + ' (Supabase에 gamepass 함수를 배포했는지 확인해 주세요)'); }
   return { L, errs };
 }
 const SECS = [
@@ -462,17 +490,18 @@ const SECS = [
   { k: 'krtv', t: '한국 OTT 인기 시리즈', s: '국내 OTT에서 볼 수 있는 것 중 인기순' },
   { k: 'krmovie', t: '한국 OTT 인기 영화', s: '국내 OTT에서 볼 수 있는 것 중 인기순' },
   { k: 'games', t: '요즘 뜨는 게임', s: 'RAWG · 최근 6개월 출시작 중 많이 담긴 순' },
+  { k: 'gp', t: '게임패스 최근 출시작', s: '지금 한국 게임패스에 있는 게임 중 최신순' },
 ];
 const norm = s => (s || '').toLowerCase().replace(/[\s:：·\-–—'’!?.,]/g, '');
 const inMine = t => [...items.values()].some(i => norm(i.title) === norm(t));
-const avail = it => it.type === 'game' || it.where.some(k => subs().includes(k));
+const avail = it => (it.type === 'game' && !gp) || it.where.some(k => subs().includes(k));
 function renderSubs() {
   $('#subs').innerHTML = OTT.map(o => `<button type="button" class="sub" style="--c:${o.c}" data-sub="${o.k}" aria-pressed="${subs().includes(o.k)}"><i></i>${o.name}</button>`).join('');
 }
 function dcard(it, n) {
   const on = avail(it), had = inMine(it.title);
-  const where = it.type === 'game' ? '' : `<div class="where">${it.where.length ? it.where.map(k => k === 'rent' ? '<span>대여·구매만</span>' : `<span class="${subs().includes(k) ? 'on' : ''}" style="--c:${OTTK[k].c}">${OTTK[k].name}</span>`).join('') : '<span>국내 스트리밍 없음</span>'}</div>`;
-  return `<div class="dcard ${on ? '' : 'off'} ${it.type === 'game' ? 'wide' : ''}">
+  const where = it.type === 'game' && !gp ? '' : `<div class="where">${it.where.length ? it.where.map(k => k === 'rent' ? '<span>대여·구매만</span>' : `<span class="${subs().includes(k) ? 'on' : ''}" style="--c:${OTTK[k].c}">${OTTK[k].name}</span>`).join('') : (it.type === 'game' ? '<span>게임패스 없음</span>' : '<span>국내 스트리밍 없음</span>')}</div>`;
+  return `<div class="dcard ${on ? '' : 'off'} ${it.type === 'game' && !it.poster ? 'wide' : ''}">
     <div class="dimg" style="${safeUrl(it.img) ? `background-image:url('${safeUrl(it.img)}')` : ''}"><span class="drank">${n}</span>
       <button type="button" class="dadd" data-dadd="${esc(it.src + ':' + it.type + ':' + it.id)}" ${had ? 'disabled' : ''}>${had ? '담음 ✓' : '+ 담기'}</button></div>
     <div class="dtitle">${esc(it.title)}</div>
