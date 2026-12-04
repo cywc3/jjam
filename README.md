@@ -23,10 +23,11 @@
 4. **Project Settings → API** 에서 Project URL 과 `anon`(또는 publishable) 키를 복사해
    `config.js` 에 넣고 커밋 (이 키는 공개용이에요. 데이터는 RLS로 본인만 접근)
 
-### 1-1. 게임패스 함수 (요즘 뜨는 것 탭의 게임패스 표시용)
+### 1-1. 데이터 함수 (요즘 뜨는 것 탭의 게임패스·넷플릭스 한국 Top 10·스팀)
 Supabase **Edge Functions → Deploy a new function → Via Editor** → 이름 `gamepass` →
 `supabase/functions/gamepass/index.ts` 내용 붙여넣고 Deploy.
-(게임패스 목록 주소가 브라우저 직접 호출을 막아서, 이 함수가 ID 목록만 대신 받아줘요)
+브라우저에서 직접 못 부르는 공개 데이터만 대신 받아줘요. **Verify JWT는 끄기.**
+함수 주소 이름(slug)이 `gamepass`가 아니면 `config.js`의 `GAMEPASS_FN`을 그 이름으로 바꿔요.
 
 ### 2. GitHub Pages
 레포 **Settings → Pages → Build and deployment → Deploy from a branch → `main` / root** → Save.

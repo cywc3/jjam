@@ -1,5 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
-import { SUPABASE_URL, SUPABASE_KEY, GAMEPASS_FN } from './config.js';
+import * as CFG from './config.js'; // 없는 항목이 있어도 앱이 멈추지 않게 통째로 가져옴
+const { SUPABASE_URL, SUPABASE_KEY } = CFG, GAMEPASS_FN = CFG.GAMEPASS_FN || 'gamepass';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -404,7 +405,9 @@ async function tmdb(path) {
   if (!r.ok) throw new Error('TMDB 오류 ' + r.status);
   return r.json();
 }
-async function loadProviders() {
+let provP = null;
+const loadProviders = () => (provP ||= loadProvidersRaw().catch(e => { provP = null; throw e; }));
+async function loadProvidersRaw() {
   const ids = new Set();
   for (const t of ['tv', 'movie']) {
     const j = await tmdb(`/watch/providers/${t}?watch_region=KR`);
@@ -425,7 +428,7 @@ async function whereFor(type, id, cache) {
 const tmdbItem = (x, type) => ({
   src: 'tmdb', type, id: x.id, title: x.title || x.name, year: (x.release_date || x.first_air_date || '').slice(0, 4),
   img: x.poster_path ? 'https://image.tmdb.org/t/p/w342' + x.poster_path : '', big: x.poster_path ? 'https://image.tmdb.org/t/p/w500' + x.poster_path : '',
-  overview: x.overview || '', genre_ids: x.genre_ids || [], where: []
+  overview: x.overview || '', desc: x.overview || '', genre_ids: x.genre_ids || [], where: []
 });
 // 게임패스(한국): ID 목록은 Supabase 함수가, 이름·이미지는 브라우저가 MS 스토어에서 직접 (하루 캐시)
 const gpNorm = s => norm((s || '').replace(/[™®©]/g, '').replace(/\((?:pc|windows|xbox[^)]*|game preview)\)/ig, '').replace(/\b(for windows( 10)?|xbox series x\|s|xbox one|standard edition|pc)\b/ig, ''));
@@ -446,49 +449,119 @@ async function loadGamePass() {
   try { localStorage.setItem('jjam-gp', JSON.stringify({ t: Date.now(), games })); } catch (e) { }
   return games;
 }
-async function loadDiscover() {
-  const L = { trend: [], krtv: [], krmovie: [], games: [] }, errs = [];
-  try {
-    const ids = (await loadProviders()).join('|');
-    const [tr, tv, mv] = await Promise.all([
-      tmdb('/trending/all/week?language=ko-KR'),
-      tmdb(`/discover/tv?language=ko-KR&watch_region=KR&with_watch_monetization_types=flatrate&with_watch_providers=${ids}&sort_by=popularity.desc`),
-      tmdb(`/discover/movie?language=ko-KR&watch_region=KR&with_watch_monetization_types=flatrate&with_watch_providers=${ids}&sort_by=popularity.desc`),
-    ]);
-    L.trend = (tr.results || []).filter(x => x.media_type === 'tv' || x.media_type === 'movie').slice(0, 20).map(x => tmdbItem(x, x.media_type));
-    L.krtv = (tv.results || []).slice(0, 20).map(x => tmdbItem(x, 'tv'));
-    L.krmovie = (mv.results || []).slice(0, 20).map(x => tmdbItem(x, 'movie'));
-    const cache = wpCache(), all = [...L.trend, ...L.krtv, ...L.krmovie];
-    for (let i = 0; i < all.length; i += 8) await Promise.all(all.slice(i, i + 8).map(async it => { try { it.where = await whereFor(it.type, it.id, cache); } catch (e) { } }));
-    try { localStorage.setItem('jjam-wp', JSON.stringify(cache)); } catch (e) { }
-  } catch (e) { errs.push(e.message); }
-  if (settings.rawg) {
-    try {
-      const d = new Date(), from = new Date(d.getFullYear(), d.getMonth() - 6, d.getDate());
-      const f = x => x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate());
-      const r = await fetch(`https://api.rawg.io/api/games?key=${encodeURIComponent(settings.rawg)}&dates=${f(from)},${f(d)}&ordering=-added&page_size=20`);
-      if (!r.ok) throw new Error('RAWG 오류 ' + r.status);
-      L.games = ((await r.json()).results || []).filter(x => x.background_image).map(x => ({
-        src: 'rawg', type: 'game', id: x.id, title: x.name, year: (x.released || '').slice(0, 4),
-        img: x.background_image.replace('/media/games/', '/media/crop/600/400/games/'), big: x.background_image,
-        overview: (x.genres || []).map(g => g.name).slice(0, 3).join(' · '), genres: (x.genres || []).map(g => g.slug), where: []
-      }));
-    } catch (e) { errs.push(e.message); }
-  } else errs.push('게임 추천은 ⚙ 설정에서 RAWG 키를 넣으면 보여요');
-  try {
-    gp = await loadGamePass();
-    const names = new Set(gp.flatMap(g => [gpNorm(g.title), gpNorm(g.titleEn)]));
-    for (const g of L.games) g.where = names.has(gpNorm(g.title)) ? ['gamepass'] : [];
-    const today = new Date().toISOString().slice(0, 10);
-    L.gp = gp.filter(g => g.released && g.released <= today).sort((a, b) => b.released.localeCompare(a.released)).slice(0, 20)
-      .map(g => ({ src: 'gp', type: 'game', id: g.id, title: g.title.replace(/[™®]/g, '').replace(/\s*(?:for windows(?: 10)?|\((?:pc|windows)\))\s*$/i, ''), year: g.released.slice(0, 4), img: g.img, big: g.img, overview: [g.pc && 'PC', g.console && '콘솔'].filter(Boolean).join(' · '), genres: [], where: ['gamepass'], poster: true }));
-  } catch (e) { gp = null; errs.push(e.message + ' (Supabase에 gamepass 함수를 배포했는지 확인해 주세요)'); }
-  return { L, errs };
+// 목록 하나씩 도착하는 대로 그리기 (점진 로딩)
+const fnMemo = {};
+const fnCall = src => (fnMemo[src] ||= fnCallRaw(src).catch(e => { delete fnMemo[src]; throw e; }));
+const fnCallRaw = async src => {
+  const { data, error } = await sb.functions.invoke(`${GAMEPASS_FN || 'gamepass'}?src=${src}`, { method: 'GET' });
+  if (error || !data || data.error) throw new Error((data && data.error) || (error && error.message) || '응답 없음');
+  return data;
+};
+const ymdOff = (months) => { const d = new Date(); d.setMonth(d.getMonth() - months); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+const rawgItem = x => ({
+  src: 'rawg', type: 'game', id: x.id, title: x.name, year: (x.released || '').slice(0, 4),
+  img: (x.background_image || '').replace('/media/games/', '/media/crop/600/400/games/'), big: x.background_image || '',
+  overview: (x.genres || []).map(g => g.name).slice(0, 3).join(' · '), genres: (x.genres || []).map(g => g.slug), where: []
+});
+const steamItem = x => ({
+  src: 'steam', type: 'game', id: x.appid, title: x.name, year: '', overview: x.rank ? `지금 동시접속 ${x.rank}위` : '',
+  img: `https://cdn.akamai.steamstatic.com/steam/apps/${x.appid}/header.jpg`, big: `https://cdn.akamai.steamstatic.com/steam/apps/${x.appid}/header.jpg`, genres: [], where: []
+});
+async function rawg(path) {
+  if (!settings.rawg) throw new Error('게임 추천은 ⚙ 설정에서 RAWG 키를 넣으면 보여요');
+  const r = await fetch(`https://api.rawg.io/api${path}${path.includes('?') ? '&' : '?'}key=${encodeURIComponent(settings.rawg)}`);
+  if (!r.ok) throw new Error('RAWG 오류 ' + r.status); return r.json();
 }
+let gpNames = null;
+function markGP() {
+  if (!gpNames || !dData) return;
+  for (const k of Object.keys(dData.L)) for (const it of dData.L[k]) if (it.type === 'game' && it.src !== 'gp') it.where = gpNames.has(gpNorm(it.title)) ? ['gamepass'] : [];
+  // 게임패스로 바로 할 수 있는 인기작 = 스팀·RAWG 인기 목록 ∩ 게임패스
+  const seen = new Set();
+  dData.L.gpHot = ['steamTop', 'steamSell', 'games'].flatMap(k => dData.L[k] || []).filter(it => it.where.includes('gamepass') && !seen.has(gpNorm(it.title)) && seen.add(gpNorm(it.title))).slice(0, 20);
+}
+async function withWhere(list) {
+  const cache = wpCache();
+  for (let i = 0; i < list.length; i += 8) await Promise.all(list.slice(i, i + 8).map(async it => { try { it.where = await whereFor(it.type, it.id, cache); } catch (e) { } }));
+  try { localStorage.setItem('jjam-wp', JSON.stringify(cache)); } catch (e) { }
+  return list;
+}
+async function tasteSeeds(kind) {
+  const mine = [...items.values()].filter(i => kind === 'game' ? i.type === 'game' : i.type === 'tv');
+  const pri = s => ({ done: 0, doing: 1, want: 2 }[s] ?? 3);
+  return mine.sort((a, b) => pri(a.status) - pri(b.status) || (b.upd || 0) - (a.upd || 0)).slice(0, 4);
+}
+const LOADERS = {
+  async nf() {
+    const d = await fnCall('netflix'), out = [];
+    for (const x of d.items.slice(0, 20)) {
+      const type = /tv/i.test(x.category) ? 'tv' : 'movie';
+      try {
+        const r = (await tmdb(`/search/${type}?query=${encodeURIComponent(x.title)}&language=ko-KR`)).results?.[0];
+        if (r) { const it = tmdbItem(r, type); it.rank = `${type === 'tv' ? 'TV' : '영화'} ${x.rank}위`; it.overview = (x.season ? x.season + ' · ' : '') + `Top 10 ${x.weeks}주째 · ` + it.overview; it.where = ['netflix']; out.push(it); }
+      } catch (e) { }
+    }
+    dData.nfWeek = d.week; return out.sort((a, b) => (a.type === b.type ? 0 : a.type === 'tv' ? -1 : 1));
+  },
+  async kdrama() { return withWhere(((await tmdb(`/discover/tv?language=ko-KR&with_original_language=ko&sort_by=popularity.desc&first_air_date.gte=${ymdOff(24)}&without_genres=10763,10767`)).results || []).slice(0, 20).map(x => tmdbItem(x, 'tv'))); },
+  async kmovie() { return withWhere(((await tmdb(`/discover/movie?language=ko-KR&with_original_language=ko&sort_by=popularity.desc&primary_release_date.gte=${ymdOff(24)}`)).results || []).slice(0, 20).map(x => tmdbItem(x, 'movie'))); },
+  async trend() { return withWhere(((await tmdb('/trending/all/week?language=ko-KR')).results || []).filter(x => x.media_type === 'tv' || x.media_type === 'movie').slice(0, 20).map(x => tmdbItem(x, x.media_type))); },
+  async krtv() { const ids = (await loadProviders()).join('|'); return withWhere(((await tmdb(`/discover/tv?language=ko-KR&watch_region=KR&with_watch_monetization_types=flatrate&with_watch_providers=${ids}&sort_by=popularity.desc`)).results || []).slice(0, 20).map(x => tmdbItem(x, 'tv'))); },
+  async krmovie() { const ids = (await loadProviders()).join('|'); return withWhere(((await tmdb(`/discover/movie?language=ko-KR&watch_region=KR&with_watch_monetization_types=flatrate&with_watch_providers=${ids}&sort_by=popularity.desc`)).results || []).slice(0, 20).map(x => tmdbItem(x, 'movie'))); },
+  async taste() {
+    const seeds = await tasteSeeds('tv'); if (!seeds.length) return [];
+    const score = new Map();
+    for (const s of seeds) {
+      try {
+        let ref = s.ref?.src === 'tmdb' ? s.ref : null;
+        if (!ref) { const r = (await tmdb(`/search/multi?query=${encodeURIComponent(s.title)}&language=ko-KR`)).results?.find(x => x.media_type === 'tv' || x.media_type === 'movie'); if (r) ref = { type: r.media_type, id: r.id }; }
+        if (!ref) continue;
+        for (const [i, x] of ((await tmdb(`/${ref.type}/${ref.id}/recommendations?language=ko-KR`)).results || []).slice(0, 15).entries()) {
+          const k = ref.type + ':' + x.id, cur = score.get(k) || { it: tmdbItem(x, x.media_type || ref.type), n: 0, from: s.title };
+          cur.n += 15 - i; score.set(k, cur);
+        }
+      } catch (e) { }
+    }
+    const list = [...score.values()].filter(v => !inMine(v.it.title)).sort((a, b) => b.n - a.n).slice(0, 20).map(v => { v.it.overview = `"${v.from}"와 비슷해요 · ` + v.it.overview; return v.it; });
+    return withWhere(list);
+  },
+  async games() { return ((await rawg(`/games?dates=${ymdOff(6)},${ymdOff(0)}&ordering=-added&page_size=20`)).results || []).filter(x => x.background_image).map(rawgItem); },
+  async steamTop() { return (await fnCall('steam')).mostPlayed.slice(0, 20).map(steamItem); },
+  async steamSell() { const d = await fnCall('steam'); return d.topSellers.slice(0, 20).map(x => ({ ...steamItem(x), overview: '스팀 한국 스토어 최고 판매' })); },
+  async tasteG() {
+    const seeds = await tasteSeeds('game'); if (!seeds.length) return [];
+    const g = new Map();
+    for (const s of seeds) {
+      try {
+        const q = /[가-힣]/.test(s.title) ? ((await koToEn(s.title))[0] || s.title) : s.title;
+        const r = (await rawg(`/games?search=${encodeURIComponent(q)}&page_size=1`)).results?.[0];
+        for (const x of r?.genres || []) g.set(x.slug, (g.get(x.slug) || 0) + 1);
+      } catch (e) { }
+    }
+    const top = [...g.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => x[0]); if (!top.length) return [];
+    return ((await rawg(`/games?genres=${top.join(',')}&dates=${ymdOff(36)},${ymdOff(0)}&ordering=-added&metacritic=75,100&page_size=25`)).results || [])
+      .filter(x => x.background_image && !inMine(x.name)).slice(0, 20).map(x => { const it = rawgItem(x); it.overview = '내 게임과 같은 장르 · ' + it.overview; return it; });
+  },
+  async gp() {
+    const games = await loadGamePass();
+    gp = games; gpNames = new Set(games.flatMap(g => [gpNorm(g.title), gpNorm(g.titleEn)]));
+    const today = new Date().toISOString().slice(0, 10);
+    return games.filter(g => g.released && g.released <= today).sort((a, b) => b.released.localeCompare(a.released)).slice(0, 20)
+      .map(g => ({ src: 'gp', type: 'game', id: g.id, title: g.title.replace(/[™®]/g, '').replace(/\s*(?:for windows(?: 10)?|\((?:pc|windows)\))\s*$/i, ''), year: g.released.slice(0, 4), img: g.img, big: g.img, overview: [g.pc && 'PC', g.console && '콘솔'].filter(Boolean).join(' · '), genres: [], where: ['gamepass'], poster: true }));
+  },
+};
 const SECS = [
-  { k: 'trend', t: '이번 주 화제', s: 'TMDB 전 세계 트렌딩' },
-  { k: 'krtv', t: '한국 OTT 인기 시리즈', s: '국내 OTT에서 볼 수 있는 것 중 인기순' },
-  { k: 'krmovie', t: '한국 OTT 인기 영화', s: '국내 OTT에서 볼 수 있는 것 중 인기순' },
+  { k: 'nf', t: '넷플릭스 한국 Top 10', s: '넷플릭스 공식 주간 순위' },
+  { k: 'kdrama', t: '한국 드라마·예능 인기', s: '최근 2년 한국 작품 인기순' },
+  { k: 'kmovie', t: '한국 영화 인기', s: '최근 2년 한국 영화 인기순' },
+  { k: 'taste', t: '내가 담은 것과 비슷한 작품', s: '다 봤거나 보는 중인 작품 기준' },
+  { k: 'trend', t: '이번 주 전 세계 화제', s: 'TMDB 트렌딩' },
+  { k: 'krtv', t: '국내 OTT 시리즈 인기', s: '국내 OTT에서 볼 수 있는 것 중 전 세계 인기순' },
+  { k: 'krmovie', t: '국내 OTT 영화 인기', s: '국내 OTT에서 볼 수 있는 것 중 전 세계 인기순' },
+  { k: 'gpHot', t: '게임패스로 바로 할 수 있는 인기작', s: '스팀·RAWG 인기 순위 중 게임패스에 있는 것' },
+  { k: 'steamTop', t: '스팀 최다 플레이', s: '지금 동시접속자 순' },
+  { k: 'steamSell', t: '스팀 최고 판매', s: '스팀 한국 스토어 기준' },
+  { k: 'tasteG', t: '내 게임과 비슷한 게임', s: '담아둔 게임의 장르 기준 · 평점 75+' },
   { k: 'games', t: '요즘 뜨는 게임', s: 'RAWG · 최근 6개월 출시작 중 많이 담긴 순' },
   { k: 'gp', t: '게임패스 최근 출시작', s: '지금 한국 게임패스에 있는 게임 중 최신순' },
 ];
@@ -502,29 +575,49 @@ function dcard(it, n) {
   const on = avail(it), had = inMine(it.title);
   const where = it.type === 'game' && !gp ? '' : `<div class="where">${it.where.length ? it.where.map(k => k === 'rent' ? '<span>대여·구매만</span>' : `<span class="${subs().includes(k) ? 'on' : ''}" style="--c:${OTTK[k].c}">${OTTK[k].name}</span>`).join('') : (it.type === 'game' ? '<span>게임패스 없음</span>' : '<span>국내 스트리밍 없음</span>')}</div>`;
   return `<div class="dcard ${on ? '' : 'off'} ${it.type === 'game' && !it.poster ? 'wide' : ''}">
-    <div class="dimg" style="${safeUrl(it.img) ? `background-image:url('${safeUrl(it.img)}')` : ''}"><span class="drank">${n}</span>
+    <div class="dimg" style="${safeUrl(it.img) ? `background-image:url('${safeUrl(it.img)}')` : ''}"><span class="drank">${esc(it.rank || n)}</span>
       <button type="button" class="dadd" data-dadd="${esc(it.src + ':' + it.type + ':' + it.id)}" ${had ? 'disabled' : ''}>${had ? '담음 ✓' : '+ 담기'}</button></div>
     <div class="dtitle">${esc(it.title)}</div>
     <div class="dsub">${[it.year, { tv: '시리즈', movie: '영화', game: '게임' }[it.type]].filter(Boolean).join(' · ')}</div>
     ${where}${it.overview ? `<div class="dover">${esc(it.overview)}</div>` : ''}
   </div>`;
 }
+const GAME_SECS = new Set(['gpHot', 'steamTop', 'steamSell', 'tasteG', 'games', 'gp']);
 function renderDiscover() {
   renderSubs();
-  if (!dData) { $('#dLists').innerHTML = '<p class="dmsg">불러오는 중… 작품마다 어디서 볼 수 있는지 확인하느라 조금 걸려요.</p>'; return; }
-  const { L, errs } = dData;
+  if (!dData) { $('#dLists').innerHTML = '<p class="dmsg">불러오는 중…</p>'; return; }
+  const { L, errs, pending } = dData;
   const html = SECS.map(sec => {
+    if (dKind !== 'all' && (dKind === 'game') !== GAME_SECS.has(sec.k)) return '';
+    if (pending.has(sec.k)) return `<section class="dsec"><h2>${sec.t}<small>불러오는 중…</small></h2></section>`;
     let list = (L[sec.k] || []).filter(it => dKind === 'all' || it.type === dKind);
     if (dOnlyMine) list = list.filter(avail);
     if (!list.length) return '';
-    return `<section class="dsec"><h2>${sec.t}<small>${sec.s}</small></h2><div class="dgrid">${list.map((it, i) => dcard(it, i + 1)).join('')}</div></section>`;
+    const sub = sec.k === 'nf' && dData.nfWeek ? `${sec.s} · ${dData.nfWeek} 주` : sec.s;
+    return `<section class="dsec"><h2>${sec.t}<small>${sub}</small></h2><div class="dgrid">${list.map((it, i) => dcard(it, i + 1)).join('')}</div></section>`;
   }).join('');
-  $('#dLists').innerHTML = (html || '<p class="dmsg">조건에 맞는 작품이 없어요.</p>') + errs.map(e => `<p class="dmsg">${esc(e)}</p>`).join('');
+  const msgs = [...new Set(errs)];
+  $('#dLists').innerHTML = (html || '<p class="dmsg">조건에 맞는 작품이 없어요.</p>') + msgs.map(e => `<p class="dmsg">${esc(e)}</p>`).join('');
 }
+let rdTimer; const renderSoon = () => { clearTimeout(rdTimer); rdTimer = setTimeout(renderDiscover, 120); };
 async function openDiscover() {
+  if (dData && Date.now() - dLoadedAt < 6 * 36e5) return renderDiscover();
+  dLoadedAt = Date.now();
+  dData = { L: {}, errs: [], pending: new Set([...Object.keys(LOADERS), 'gpHot']) };
+  for (const k in fnMemo) delete fnMemo[k];
   renderDiscover();
-  if (dData && Date.now() - dLoadedAt < 6 * 36e5) return;
-  dData = await loadDiscover(); dLoadedAt = Date.now(); renderDiscover();
+  const NAMES = { nf: '넷플릭스 Top 10', steamTop: '스팀', steamSell: '스팀', gp: '게임패스' };
+  const run = async k => {
+    try { dData.L[k] = await LOADERS[k](); }
+    catch (e) { dData.L[k] = []; dData.errs.push((NAMES[k] ? NAMES[k] + ': ' : '') + e.message); }
+    dData.pending.delete(k); markGP(); renderSoon();
+  };
+  // TMDB 쪽과 게임 쪽을 나란히, 각 묶음 안에서는 2~3개씩
+  await Promise.all([
+    (async () => { await Promise.all(['nf', 'kdrama', 'kmovie'].map(run)); await Promise.all(['taste', 'trend'].map(run)); await Promise.all(['krtv', 'krmovie'].map(run)); })(),
+    (async () => { await Promise.all(['gp', 'steamTop', 'games'].map(run)); await Promise.all(['steamSell', 'tasteG'].map(run)); })(),
+  ]);
+  dData.pending.delete('gpHot'); markGP(); renderDiscover();
 }
 async function addFromDiscover(key) {
   const [src, type, id] = key.split(':');
@@ -532,7 +625,8 @@ async function addFromDiscover(key) {
   let time = 2, energy = 2;
   if (src === 'tmdb') { const g = it.genre_ids, light = g.some(v => LIGHT_TV.includes(v)), heavy = g.some(v => HEAVY_TV.includes(v)); time = type === 'tv' && light ? 1 : 2; energy = light ? 1 : heavy ? 3 : 2; }
   else { const g = it.genres || [], light = g.some(v => LIGHT_G.includes(v)), heavy = g.some(v => HEAVY_G.includes(v)); time = energy = light ? 1 : heavy ? 3 : 2; }
-  const n = { id: newId(), title: it.title, type: type === 'game' ? 'game' : 'tv', time, energy, status: 'want', why: src === 'tmdb' ? firstSentence(it.overview) : it.overview, whyAuto: true, metaAuto: true, prog: '', due: '', img: it.big || it.img, ott: it.where, created: Date.now() };
+  const why = src === 'tmdb' ? firstSentence(it.desc || '') : it.overview;
+  const n = { id: newId(), title: it.title, type: type === 'game' ? 'game' : 'tv', time, energy, status: 'want', why, whyAuto: true, metaAuto: true, prog: '', due: '', img: it.big || it.img, ott: it.where, ref: { src, type, id }, created: Date.now() };
   await put(n); renderDiscover(); toast(`"${it.title.slice(0, 18)}" 담았어요`, '내 목록 보기', () => { location.hash = ''; });
 }
 let subsTimer;
