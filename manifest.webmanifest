@@ -1,0 +1,16 @@
+{
+  "name": "짬 나면",
+  "short_name": "짬 나면",
+  "description": "보고 싶고 하고 싶은 걸 모아두고, 짬 날 때 골라주는 앱",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fbfaf8",
+  "theme_color": "#ff5a3c",
+  "lang": "ko",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

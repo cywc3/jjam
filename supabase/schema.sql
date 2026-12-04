@@ -1,0 +1,52 @@
+-- 짬 나면: Supabase SQL Editor에 통째로 붙여넣고 Run 하세요.
+
+-- 1) 목록 아이템 (항목 하나 = 행 하나, 내용은 JSON)
+create table if not exists public.items (
+  id          text primary key,
+  user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  data        jsonb not null,
+  updated_at  timestamptz not null default now()
+);
+create index if not exists items_user_idx on public.items(user_id);
+
+alter table public.items enable row level security;
+drop policy if exists "items: own rows" on public.items;
+create policy "items: own rows" on public.items
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- 2) 개인 설정 (TMDB/RAWG 키 등 — 레포에 넣지 않기 위해 여기 저장)
+create table if not exists public.settings (
+  user_id     uuid primary key default auth.uid() references auth.users(id) on delete cascade,
+  tmdb_token  text,
+  rawg_key    text,
+  auto_fill   boolean not null default true
+);
+alter table public.settings enable row level security;
+drop policy if exists "settings: own row" on public.settings;
+create policy "settings: own row" on public.settings
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- 3) 실시간 동기화 (폰에서 바꾸면 PC에 바로 반영)
+do $$ begin
+  alter publication supabase_realtime add table public.items;
+exception when duplicate_object then null; end $$;
+
+-- 4) 직접 올린 표지 이미지 저장소 (공개 읽기, 쓰기는 본인 폴더만)
+insert into storage.buckets (id, name, public)
+values ('covers', 'covers', true)
+on conflict (id) do nothing;
+
+drop policy if exists "covers: upload own" on storage.objects;
+create policy "covers: upload own" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'covers' and (storage.foldername(name))[1] = auth.uid()::text);
+
+drop policy if exists "covers: update own" on storage.objects;
+create policy "covers: update own" on storage.objects
+  for update to authenticated
+  using (bucket_id = 'covers' and (storage.foldername(name))[1] = auth.uid()::text);
+
+drop policy if exists "covers: delete own" on storage.objects;
+create policy "covers: delete own" on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'covers' and (storage.foldername(name))[1] = auth.uid()::text);
