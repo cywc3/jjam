@@ -1,5 +1,5 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import { SUPABASE_URL, SUPABASE_KEY, GAMEPASS_FN } from './config.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -431,7 +431,7 @@ const tmdbItem = (x, type) => ({
 const gpNorm = s => norm((s || '').replace(/[™®©]/g, '').replace(/\((?:pc|windows|xbox[^)]*|game preview)\)/ig, '').replace(/\b(for windows( 10)?|xbox series x\|s|xbox one|standard edition|pc)\b/ig, ''));
 async function loadGamePass() {
   try { const c = JSON.parse(localStorage.getItem('jjam-gp') || 'null'); if (c && Date.now() - c.t < 864e5 && c.games?.length) return c.games; } catch (e) { }
-  const { data, error } = await sb.functions.invoke('gamepass', { method: 'GET' });
+  const { data, error } = await sb.functions.invoke(GAMEPASS_FN || 'gamepass', { method: 'GET' });
   if (error || !data || data.error) throw new Error('게임패스 목록을 못 받았어요' + (error ? ': ' + error.message : ''));
   const all = [...new Set([...(data.pc || []), ...(data.console || [])])], prods = [];
   const chunks = []; for (let i = 0; i < all.length; i += 20) chunks.push(all.slice(i, i + 20));
