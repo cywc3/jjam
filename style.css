@@ -120,3 +120,4 @@ details.done summary{cursor:pointer;font-weight:700;min-height:44px;display:flex
 .paste:focus{border-color:var(--game)}
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(120px);background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:12px;display:flex;gap:14px;align-items:center;transition:transform .25s,visibility .25s;visibility:hidden;z-index:30;max-width:calc(100% - 32px)}
 .toast.on{transform:translateX(-50%) translateY(0);visibility:visible}.toast button{background:none;border:0;color:inherit;font-weight:700;text-decoration:underline;min-height:32px}
+.credit{font-size:12px;margin-top:6px}.credit a{color:inherit}
