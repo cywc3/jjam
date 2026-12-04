@@ -19,8 +19,10 @@ create table if not exists public.settings (
   user_id     uuid primary key default auth.uid() references auth.users(id) on delete cascade,
   tmdb_token  text,
   rawg_key    text,
-  auto_fill   boolean not null default true
+  auto_fill   boolean not null default true,
+  prefs       jsonb not null default '{}'::jsonb   -- 구독 중인 OTT 등
 );
+alter table public.settings add column if not exists prefs jsonb not null default '{}'::jsonb;
 alter table public.settings enable row level security;
 drop policy if exists "settings: own row" on public.settings;
 create policy "settings: own row" on public.settings

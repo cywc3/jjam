@@ -51,7 +51,9 @@
   </form>
   <button class="iconbtn" id="setBtn" aria-label="설정">⚙</button>
 </header>
+<nav class="tabs wrap" aria-label="화면"><a href="#" data-tab="mine" aria-current="page">내 목록</a><a href="#discover" data-tab="discover">요즘 뜨는 것</a></nav>
 
+<main id="mine">
 <section class="band hero" aria-labelledby="h-now">
   <div class="wrap">
     <h1 id="h-now">지금 짬이 났다면,</h1>
@@ -91,6 +93,22 @@
     <p class="credit mute">표지·작품 정보: <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDB</a> · <a href="https://rawg.io/" target="_blank" rel="noopener">RAWG</a> · <a href="https://commons.wikimedia.org/" target="_blank" rel="noopener">Wikimedia Commons</a>. 이 앱은 TMDB의 승인·인증을 받지 않았습니다.</p>
   </div>
 </section>
+</main>
+
+<main id="discover" hidden>
+  <section class="band dhead">
+    <div class="wrap">
+      <h1>요즘 뜨는 것</h1>
+      <p class="mute">이번 주 화제작과 한국 OTT 인기작이에요. 내가 구독 중인 서비스에서 볼 수 있으면 컬러, 아니면 회색으로 보여요.</p>
+      <div class="subs" id="subs" role="group" aria-label="내 구독 (눌러서 켜고 끄기)"></div>
+      <div class="dfilters">
+        <div class="segs" id="dKind"><button type="button" class="chip" data-k="all" aria-pressed="true">전체</button><button type="button" class="chip" data-k="tv" aria-pressed="false">시리즈</button><button type="button" class="chip" data-k="movie" aria-pressed="false">영화</button><button type="button" class="chip" data-k="game" aria-pressed="false">게임</button></div>
+        <label class="check"><input type="checkbox" id="dOnlyMine"> 내 구독에서 볼 수 있는 것만</label>
+      </div>
+    </div>
+  </section>
+  <section class="band" style="padding-top:0"><div class="wrap" id="dLists"></div></section>
+</main>
 </div>
 
 <!-- 편집 -->

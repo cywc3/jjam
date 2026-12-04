@@ -92,13 +92,22 @@ function subscribe() {
 }
 async function loadSettings() {
   const { data } = await sb.from('settings').select('*').eq('user_id', user.id).maybeSingle();
-  if (data) settings = { tmdb: data.tmdb_token || '', rawg: data.rawg_key || '', auto: data.auto_fill !== false };
+  let localSubs = null; try { localSubs = JSON.parse(localStorage.getItem('jjam-subs') || 'null'); } catch (e) { }
+  if (data) settings = { tmdb: data.tmdb_token || '', rawg: data.rawg_key || '', auto: data.auto_fill !== false, subs: data.prefs?.subs || localSubs || null };
+  else settings.subs = localSubs;
 }
-async function saveSettings() {
-  const { error } = await sb.from('settings').upsert({ user_id: user.id, tmdb_token: settings.tmdb, rawg_key: settings.rawg, auto_fill: settings.auto });
-  toast(error ? '설정 저장 실패: ' + error.message : '설정을 저장했어요');
+// quiet: 구독 칩처럼 자주 바뀌는 저장은 알림 없이
+async function saveSettings(quiet) {
+  try { localStorage.setItem('jjam-subs', JSON.stringify(settings.subs || null)); } catch (e) { }
+  const row = { user_id: user.id, tmdb_token: settings.tmdb, rawg_key: settings.rawg, auto_fill: settings.auto };
+  let { error } = await sb.from('settings').upsert({ ...row, prefs: { subs: settings.subs } });
+  if (error && /prefs/.test(error.message)) {
+    ({ error } = await sb.from('settings').upsert(row));
+    if (!error && !quiet) toast('저장했어요. 구독 선택을 다른 기기와 맞추려면 SQL 한 줄이 필요해요 (README 참고)');
+    if (!error) return;
+  }
+  if (error) toast('설정 저장 실패: ' + error.message); else if (!quiet) toast('설정을 저장했어요');
 }
-
 /* ---------- cover search ---------- */
 const LIGHT_TV = [35, 16, 10751, 10764, 10767, 10402], HEAVY_TV = [99, 36, 10752, 10768];
 const LIGHT_G = ['casual', 'puzzle', 'arcade', 'card', 'board-games', 'family'], HEAVY_G = ['role-playing-games-rpg', 'strategy', 'massively-multiplayer'];
@@ -355,7 +364,7 @@ $('#setBtn').addEventListener('click', () => {
 $('#setClose').addEventListener('click', () => $('#setDlg').classList.remove('on'));
 $('#setDlg').addEventListener('click', e => { if (e.target.id === 'setDlg') $('#setDlg').classList.remove('on'); });
 $('#setForm').addEventListener('submit', async e => {
-  e.preventDefault(); settings = { tmdb: $('#sTmdb').value.trim(), rawg: $('#sRawg').value.trim(), auto: $('#sAuto').checked };
+  e.preventDefault(); settings = { ...settings, tmdb: $('#sTmdb').value.trim(), rawg: $('#sRawg').value.trim(), auto: $('#sAuto').checked }; dData = null;
   await saveSettings(); $('#setDlg').classList.remove('on');
 });
 $('#logoutBtn').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
@@ -372,11 +381,155 @@ $('#impFile').addEventListener('change', async e => {
   } catch (err) { toast('JSON 형식이 맞지 않아요'); }
 });
 
+/* ---------- discover (요즘 뜨는 것) ---------- */
+const OTT = [
+  { k: 'netflix', name: '넷플릭스', c: '#e50914', re: /^netflix/i },
+  { k: 'disney', name: '디즈니+', c: '#0e3fbe', re: /disney/i },
+  { k: 'coupang', name: '쿠팡플레이', c: '#2f80ed', re: /coupang/i },
+  { k: 'tving', name: '티빙', c: '#ff153c', re: /tving/i },
+  { k: 'wavve', name: '웨이브', c: '#1351f9', re: /wavve/i },
+  { k: 'watcha', name: '왓챠', c: '#ff0558', re: /watcha/i },
+  { k: 'apple', name: '애플TV+', c: '#444', re: /apple tv/i },
+  { k: 'prime', name: '프라임 비디오', c: '#00a8e1', re: /amazon prime|prime video/i },
+];
+const OTTK = Object.fromEntries(OTT.map(o => [o.k, o]));
+const DEFAULT_SUBS = ['netflix', 'disney', 'coupang'];
+let dKind = 'all', dOnlyMine = false, dData = null, dLoadedAt = 0, provMap = {};
+const subs = () => settings.subs || DEFAULT_SUBS;
+
+async function tmdb(path) {
+  if (!settings.tmdb) throw new Error('⚙ 설정에서 TMDB 토큰을 넣어 주세요');
+  const r = await fetch('https://api.themoviedb.org/3' + path, { headers: { Authorization: 'Bearer ' + settings.tmdb, accept: 'application/json' } });
+  if (!r.ok) throw new Error('TMDB 오류 ' + r.status);
+  return r.json();
+}
+async function loadProviders() {
+  const ids = new Set();
+  for (const t of ['tv', 'movie']) {
+    const j = await tmdb(`/watch/providers/${t}?watch_region=KR`);
+    for (const p of j.results || []) { const o = OTT.find(o => o.re.test(p.provider_name)); if (o) { provMap[p.provider_id] = o.k; ids.add(p.provider_id); } }
+  }
+  return [...ids];
+}
+// 작품별 "한국에서 어디서 볼 수 있나" (하루 캐시)
+function wpCache() { try { return JSON.parse(localStorage.getItem('jjam-wp') || '{}'); } catch (e) { return {}; } }
+async function whereFor(type, id, cache) {
+  const key = type + ':' + id, hit = cache[key];
+  if (hit && Date.now() - hit.t < 864e5) return hit.k;
+  const kr = (await tmdb(`/${type}/${id}/watch/providers`)).results?.KR || {};
+  let k = [...new Set([...(kr.flatrate || []), ...(kr.ads || []), ...(kr.free || [])].map(p => provMap[p.provider_id]).filter(Boolean))];
+  if (!k.length && (kr.rent || kr.buy)) k = ['rent'];
+  cache[key] = { t: Date.now(), k }; return k;
+}
+const tmdbItem = (x, type) => ({
+  src: 'tmdb', type, id: x.id, title: x.title || x.name, year: (x.release_date || x.first_air_date || '').slice(0, 4),
+  img: x.poster_path ? 'https://image.tmdb.org/t/p/w342' + x.poster_path : '', big: x.poster_path ? 'https://image.tmdb.org/t/p/w500' + x.poster_path : '',
+  overview: x.overview || '', genre_ids: x.genre_ids || [], where: []
+});
+async function loadDiscover() {
+  const L = { trend: [], krtv: [], krmovie: [], games: [] }, errs = [];
+  try {
+    const ids = (await loadProviders()).join('|');
+    const [tr, tv, mv] = await Promise.all([
+      tmdb('/trending/all/week?language=ko-KR'),
+      tmdb(`/discover/tv?language=ko-KR&watch_region=KR&with_watch_monetization_types=flatrate&with_watch_providers=${ids}&sort_by=popularity.desc`),
+      tmdb(`/discover/movie?language=ko-KR&watch_region=KR&with_watch_monetization_types=flatrate&with_watch_providers=${ids}&sort_by=popularity.desc`),
+    ]);
+    L.trend = (tr.results || []).filter(x => x.media_type === 'tv' || x.media_type === 'movie').slice(0, 20).map(x => tmdbItem(x, x.media_type));
+    L.krtv = (tv.results || []).slice(0, 20).map(x => tmdbItem(x, 'tv'));
+    L.krmovie = (mv.results || []).slice(0, 20).map(x => tmdbItem(x, 'movie'));
+    const cache = wpCache(), all = [...L.trend, ...L.krtv, ...L.krmovie];
+    for (let i = 0; i < all.length; i += 8) await Promise.all(all.slice(i, i + 8).map(async it => { try { it.where = await whereFor(it.type, it.id, cache); } catch (e) { } }));
+    try { localStorage.setItem('jjam-wp', JSON.stringify(cache)); } catch (e) { }
+  } catch (e) { errs.push(e.message); }
+  if (settings.rawg) {
+    try {
+      const d = new Date(), from = new Date(d.getFullYear(), d.getMonth() - 6, d.getDate());
+      const f = x => x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate());
+      const r = await fetch(`https://api.rawg.io/api/games?key=${encodeURIComponent(settings.rawg)}&dates=${f(from)},${f(d)}&ordering=-added&page_size=20`);
+      if (!r.ok) throw new Error('RAWG 오류 ' + r.status);
+      L.games = ((await r.json()).results || []).filter(x => x.background_image).map(x => ({
+        src: 'rawg', type: 'game', id: x.id, title: x.name, year: (x.released || '').slice(0, 4),
+        img: x.background_image.replace('/media/games/', '/media/crop/600/400/games/'), big: x.background_image,
+        overview: (x.genres || []).map(g => g.name).slice(0, 3).join(' · '), genres: (x.genres || []).map(g => g.slug), where: []
+      }));
+    } catch (e) { errs.push(e.message); }
+  } else errs.push('게임 추천은 ⚙ 설정에서 RAWG 키를 넣으면 보여요');
+  return { L, errs };
+}
+const SECS = [
+  { k: 'trend', t: '이번 주 화제', s: 'TMDB 전 세계 트렌딩' },
+  { k: 'krtv', t: '한국 OTT 인기 시리즈', s: '국내 OTT에서 볼 수 있는 것 중 인기순' },
+  { k: 'krmovie', t: '한국 OTT 인기 영화', s: '국내 OTT에서 볼 수 있는 것 중 인기순' },
+  { k: 'games', t: '요즘 뜨는 게임', s: 'RAWG · 최근 6개월 출시작 중 많이 담긴 순' },
+];
+const norm = s => (s || '').toLowerCase().replace(/[\s:：·\-–—'’!?.,]/g, '');
+const inMine = t => [...items.values()].some(i => norm(i.title) === norm(t));
+const avail = it => it.type === 'game' || it.where.some(k => subs().includes(k));
+function renderSubs() {
+  $('#subs').innerHTML = OTT.map(o => `<button type="button" class="sub" style="--c:${o.c}" data-sub="${o.k}" aria-pressed="${subs().includes(o.k)}"><i></i>${o.name}</button>`).join('');
+}
+function dcard(it, n) {
+  const on = avail(it), had = inMine(it.title);
+  const where = it.type === 'game' ? '' : `<div class="where">${it.where.length ? it.where.map(k => k === 'rent' ? '<span>대여·구매만</span>' : `<span class="${subs().includes(k) ? 'on' : ''}" style="--c:${OTTK[k].c}">${OTTK[k].name}</span>`).join('') : '<span>국내 스트리밍 없음</span>'}</div>`;
+  return `<div class="dcard ${on ? '' : 'off'} ${it.type === 'game' ? 'wide' : ''}">
+    <div class="dimg" style="${safeUrl(it.img) ? `background-image:url('${safeUrl(it.img)}')` : ''}"><span class="drank">${n}</span>
+      <button type="button" class="dadd" data-dadd="${esc(it.src + ':' + it.type + ':' + it.id)}" ${had ? 'disabled' : ''}>${had ? '담음 ✓' : '+ 담기'}</button></div>
+    <div class="dtitle">${esc(it.title)}</div>
+    <div class="dsub">${[it.year, { tv: '시리즈', movie: '영화', game: '게임' }[it.type]].filter(Boolean).join(' · ')}</div>
+    ${where}${it.overview ? `<div class="dover">${esc(it.overview)}</div>` : ''}
+  </div>`;
+}
+function renderDiscover() {
+  renderSubs();
+  if (!dData) { $('#dLists').innerHTML = '<p class="dmsg">불러오는 중… 작품마다 어디서 볼 수 있는지 확인하느라 조금 걸려요.</p>'; return; }
+  const { L, errs } = dData;
+  const html = SECS.map(sec => {
+    let list = (L[sec.k] || []).filter(it => dKind === 'all' || it.type === dKind);
+    if (dOnlyMine) list = list.filter(avail);
+    if (!list.length) return '';
+    return `<section class="dsec"><h2>${sec.t}<small>${sec.s}</small></h2><div class="dgrid">${list.map((it, i) => dcard(it, i + 1)).join('')}</div></section>`;
+  }).join('');
+  $('#dLists').innerHTML = (html || '<p class="dmsg">조건에 맞는 작품이 없어요.</p>') + errs.map(e => `<p class="dmsg">${esc(e)}</p>`).join('');
+}
+async function openDiscover() {
+  renderDiscover();
+  if (dData && Date.now() - dLoadedAt < 6 * 36e5) return;
+  dData = await loadDiscover(); dLoadedAt = Date.now(); renderDiscover();
+}
+async function addFromDiscover(key) {
+  const [src, type, id] = key.split(':');
+  const it = Object.values(dData?.L || {}).flat().find(x => x.src === src && x.type === type && String(x.id) === id); if (!it || inMine(it.title)) return;
+  let time = 2, energy = 2;
+  if (src === 'tmdb') { const g = it.genre_ids, light = g.some(v => LIGHT_TV.includes(v)), heavy = g.some(v => HEAVY_TV.includes(v)); time = type === 'tv' && light ? 1 : 2; energy = light ? 1 : heavy ? 3 : 2; }
+  else { const g = it.genres || [], light = g.some(v => LIGHT_G.includes(v)), heavy = g.some(v => HEAVY_G.includes(v)); time = energy = light ? 1 : heavy ? 3 : 2; }
+  const n = { id: newId(), title: it.title, type: type === 'game' ? 'game' : 'tv', time, energy, status: 'want', why: src === 'tmdb' ? firstSentence(it.overview) : it.overview, whyAuto: true, metaAuto: true, prog: '', due: '', img: it.big || it.img, ott: it.where, created: Date.now() };
+  await put(n); renderDiscover(); toast(`"${it.title.slice(0, 18)}" 담았어요`, '내 목록 보기', () => { location.hash = ''; });
+}
+let subsTimer;
+$('#subs').addEventListener('click', e => {
+  const b = e.target.closest('[data-sub]'); if (!b) return;
+  const s = new Set(subs()); s.has(b.dataset.sub) ? s.delete(b.dataset.sub) : s.add(b.dataset.sub);
+  settings.subs = OTT.map(o => o.k).filter(k => s.has(k)); renderDiscover();
+  clearTimeout(subsTimer); subsTimer = setTimeout(() => saveSettings(true), 800);
+});
+$('#dKind').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; dKind = b.dataset.k; seg($('#dKind'), dKind, 'data-k'); renderDiscover(); });
+$('#dOnlyMine').addEventListener('change', e => { dOnlyMine = e.target.checked; renderDiscover(); });
+document.addEventListener('click', e => { const b = e.target.closest('[data-dadd]'); if (b && !b.disabled) addFromDiscover(b.dataset.dadd); });
+function route() {
+  const disc = location.hash === '#discover';
+  $('#mine').hidden = disc; $('#discover').hidden = !disc;
+  document.querySelectorAll('.tabs a').forEach(a => a.toggleAttribute('aria-current', a.dataset.tab === (disc ? 'discover' : 'mine')));
+  document.querySelectorAll('.tabs a[aria-current]').forEach(a => a.setAttribute('aria-current', 'page'));
+  if (disc && user) openDiscover();
+}
+window.addEventListener('hashchange', route);
+
 /* ---------- boot ---------- */
 async function start() {
   $('#loginGate').hidden = true; $('#app').hidden = false;
   loadCache(); render(); status('불러오는 중…');
-  await Promise.all([loadAll(), loadSettings()]); subscribe();
+  await Promise.all([loadAll(), loadSettings()]); subscribe(); route();
   if (!settings.tmdb && !settings.rawg) toast('⚙ 설정에서 TMDB·RAWG 키를 넣으면 표지가 자동으로 들어가요', '설정 열기', () => $('#setBtn').click());
 }
 (async () => {
