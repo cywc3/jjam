@@ -492,18 +492,30 @@ async function tasteSeeds(kind) {
   const pri = s => ({ done: 0, doing: 1, want: 2 }[s] ?? 3);
   return mine.sort((a, b) => pri(a.status) - pri(b.status) || (b.upd || 0) - (a.upd || 0)).slice(0, 4);
 }
+// 넷플릭스 영어 제목 → TMDB 작품. 제목이 정확히 같은 것 > 한국 작품 > 인기순으로 고르고, 표시는 한국어 정보로.
+async function matchTitle(title, type) {
+  const en = (await tmdb(`/search/${type}?query=${encodeURIComponent(title)}&language=en-US`)).results || [];
+  if (!en.length) return null;
+  const n = norm(title), nm = x => norm(x.name || x.title), on = x => norm(x.original_name || x.original_title);
+  const score = x => (nm(x) === n || on(x) === n ? 100 : 0) + (x.original_language === 'ko' ? 30 : 0) + ((x.origin_country || []).includes('KR') ? 10 : 0) + Math.min(20, (x.popularity || 0) / 10);
+  const best = en.slice(0, 10).sort((a, b) => score(b) - score(a))[0];
+  const ko = await tmdb(`/${type}/${best.id}?language=ko-KR`);
+  return { ...best, ...ko, genre_ids: (ko.genres || []).map(g => g.id), media_type: type };
+}
 const LOADERS = {
   async nf() {
     const d = await fnCall('netflix'), out = [];
-    for (const x of d.items.slice(0, 20)) {
+    await Promise.all(d.items.slice(0, 20).map(async x => {
       const type = /tv/i.test(x.category) ? 'tv' : 'movie';
       try {
-        const r = (await tmdb(`/search/${type}?query=${encodeURIComponent(x.title)}&language=ko-KR`)).results?.[0];
-        if (r) { const it = tmdbItem(r, type); it.rank = `${type === 'tv' ? 'TV' : '영화'} ${x.rank}위`; it.overview = (x.season ? x.season + ' · ' : '') + `Top 10 ${x.weeks}주째 · ` + it.overview; out.push(it); }
+        const r = await matchTitle(x.title, type);
+        if (!r) return;
+        const it = tmdbItem(r, type); it.rank = `${type === 'tv' ? 'TV' : '영화'} ${x.rank}위`; it.order = (type === 'tv' ? 0 : 100) + x.rank;
+        it.overview = `넷플릭스 제목: ${x.season || x.title} · Top 10 ${x.weeks}주째 · ` + it.overview; out.push(it);
       } catch (e) { }
-    }
+    }));
     dData.nfWeek = d.week; await withWhere(out); for (const it of out) if (!it.where.includes('netflix')) it.where.unshift('netflix');
-    return out.sort((a, b) => (a.type === b.type ? 0 : a.type === 'tv' ? -1 : 1));
+    return out.sort((a, b) => a.order - b.order);
   },
   async kdrama() { return withWhere(((await tmdb(`/discover/tv?language=ko-KR&with_original_language=ko&sort_by=popularity.desc&first_air_date.gte=${ymdOff(24)}&without_genres=10763,10767`)).results || []).slice(0, 20).map(x => tmdbItem(x, 'tv'))); },
   async kmovie() { return withWhere(((await tmdb(`/discover/movie?language=ko-KR&with_original_language=ko&sort_by=popularity.desc&primary_release_date.gte=${ymdOff(24)}`)).results || []).slice(0, 20).map(x => tmdbItem(x, 'movie'))); },
