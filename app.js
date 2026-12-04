@@ -174,17 +174,23 @@ async function runPicker() {
       : '<p class="msg">결과가 없어요. 검색어를 바꿔 보세요 (영문 제목도 잘 돼요).</p>';
   } catch (e) { g.innerHTML = `<p class="msg">${esc(e.message)}</p>`; }
 }
-async function applyPick(id, x, fillMeta) {
+// 표지를 고르면 그 작품 정보로 소개·종류·시간·에너지도 맞춤.
+// 직접 쓴 소개(whyAuto=false)나 직접 고른 시간·에너지(metaAuto=false)는 건드리지 않음.
+async function applyPick(id, x) {
   const it = items.get(id); if (!it || !safeUrl(x.img)) return;
-  const ch = { img: x.img };
-  if (fillMeta) { const m = x.meta || {}; if (m.type) ch.type = m.type; if (m.time) ch.time = m.time; if (m.energy) ch.energy = m.energy; if (!it.why && m.why) ch.why = m.why; }
-  else if (!it.why && x.meta?.why) ch.why = x.meta.why;
+  const m = x.meta || {}, ch = { img: x.img };
+  if (m.why && (!it.why || it.whyAuto !== false)) { ch.why = m.why; ch.whyAuto = true; }
+  if (it.metaAuto !== false) {
+    if (m.type) ch.type = m.type; if (m.time) ch.time = m.time; if (m.energy) ch.energy = m.energy;
+    if (m.type || m.time || m.energy) ch.metaAuto = true;
+  }
   await patch(id, ch);
+  if (editId === id) fillForm(items.get(id), true);
 }
 async function autoFill(id) {
   const it = items.get(id); if (!it || !settings.auto) return;
   const fn = SEARCH[it.type]; if (it.type === 'act') return;
-  try { const r = await fn(it.title); if (r[0]) { await applyPick(id, r[0], true); toast(`표지 넣었어요: ${r[0].name}`, '다른 표지', () => openEdit(id, true)); } }
+  try { const r = await fn(it.title); if (r[0]) { await applyPick(id, r[0]); toast(`표지 넣었어요: ${r[0].name}`, '다른 표지', () => openEdit(id, true)); } }
   catch (e) { toast(e.message); }
 }
 
@@ -240,7 +246,7 @@ document.addEventListener('contextmenu', e => { const p = e.target.closest('.pos
 document.addEventListener('click', e => {
   const pb = e.target.closest('[data-plus]'); if (pb) { e.stopPropagation(); return bump(pb.dataset.plus); }
   const ed = e.target.closest('[data-edit]'); if (ed) return openEdit(ed.dataset.edit);
-  const pk = e.target.closest('[data-pick]'); if (pk) { const x = lastResults[+pk.dataset.pick]; if (x && editId) { applyPick(editId, x, false); toast('표지를 바꿨어요'); } return; }
+  const pk = e.target.closest('[data-pick]'); if (pk) { const x = lastResults[+pk.dataset.pick]; if (x && editId) { applyPick(editId, x); toast('표지와 소개를 바꿨어요'); } return; }
   const p = e.target.closest('.poster'); if (!p) return;
   if (Date.now() - lpAt < 800) return; // 길게 누르고 뗀 직후의 클릭은 상태 변경 안 함
   cycle(p.dataset.id);
@@ -294,11 +300,17 @@ function syncPrev() {
   const it = items.get(editId); if (!it) return; const u = safeUrl(it.img);
   $('#fPrev').style.backgroundImage = u ? `url('${u}')` : ''; $('#fPrev').style.backgroundColor = u ? '' : (SH[it.type] || SH.tv)[0];
 }
+// 편집 창 칸 채우기. metaOnly면 표지 선택으로 바뀐 소개·종류·시간·에너지만 갱신
+function fillForm(it, metaOnly) {
+  ev = { ...ev, type: it.type, time: String(it.time), energy: String(it.energy) };
+  if (!metaOnly) ev.status = it.status;
+  for (const g of form.querySelectorAll('.segs[data-k]')) seg(g, ev[g.dataset.k]);
+  $('#fWhy').value = it.why || '';
+  if (!metaOnly) { $('#fTitle').value = it.title; $('#fProg').value = it.prog || ''; $('#fDue').value = it.due || ''; }
+}
 function openEdit(id, focusPicker) {
   const it = items.get(id); if (!it) return; editId = id;
-  ev = { type: it.type, time: String(it.time), energy: String(it.energy), status: it.status };
-  for (const g of form.querySelectorAll('.segs[data-k]')) seg(g, ev[g.dataset.k]);
-  $('#fTitle').value = it.title; $('#fWhy').value = it.why || ''; $('#fProg').value = it.prog || ''; $('#fDue').value = it.due || '';
+  fillForm(it);
   $('#pq').value = it.title; pSrc = it.type; seg($('#pSrc'), pSrc, 'data-s'); $('#pgrid').innerHTML = ''; lastResults = [];
   syncPrev(); $('#delBtn').textContent = '삭제'; $('#delBtn').dataset.sure = '';
   $('#dlg').classList.add('on');
@@ -324,7 +336,10 @@ document.addEventListener('paste', e => {
 });
 form.addEventListener('submit', e => {
   e.preventDefault(); const it = items.get(editId); if (!it) return close();
-  const n = { ...it, title: $('#fTitle').value.trim() || it.title, type: ev.type, time: +ev.time, energy: +ev.energy, status: ev.status, why: $('#fWhy').value.trim(), prog: $('#fProg').value.trim(), due: $('#fDue').value };
+  const why = $('#fWhy').value.trim();
+  const n = { ...it, title: $('#fTitle').value.trim() || it.title, type: ev.type, time: +ev.time, energy: +ev.energy, status: ev.status, why, prog: $('#fProg').value.trim(), due: $('#fDue').value };
+  if (why !== (it.why || '')) n.whyAuto = false; // 직접 고친 소개는 이후 표지를 바꿔도 유지
+  if (ev.type !== it.type || +ev.time !== +it.time || +ev.energy !== +it.energy) n.metaAuto = false;
   put(n); close(); if (n.status === 'done' && it.status !== 'done') toast('하나 끝냈어요. 다 한 것에 옮겨 뒀어요');
 });
 $('#delBtn').addEventListener('click', e => {
