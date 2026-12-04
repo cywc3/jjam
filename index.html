@@ -44,7 +44,8 @@
 <header class="band top wrap">
   <div class="logo disp"><i></i>짬 나면</div>
   <form class="add" id="addForm" autocomplete="off">
-    <input id="addInput" placeholder="보고 싶은 거, 하고 싶은 거 — 제목만 쓰고 Enter" aria-label="빠른 추가">
+    <input id="addInput" placeholder="보고 싶은 거, 하고 싶은 거 — 제목만 쓰고 Enter" aria-label="빠른 추가" role="combobox" aria-controls="suggest" aria-autocomplete="list">
+    <div class="suggest" id="suggest" role="listbox" hidden></div>
     <div class="seg" id="addType" role="group" aria-label="종류">
       <button type="button" data-t="tv" aria-pressed="true">TV</button><button type="button" data-t="game" aria-pressed="false">게임</button><button type="button" data-t="act" aria-pressed="false">활동</button>
     </div>

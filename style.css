@@ -165,3 +165,12 @@ details.done summary{cursor:pointer;font-weight:700;min-height:44px;display:flex
 .subsnote{margin-top:10px;font-size:13px;color:#ffd2c8;max-width:80ch}.subsnote summary{cursor:pointer;color:#c9c2e6;margin-top:4px}
 .dtabs .grp.sub{margin-top:4px;padding:8px 10px;border-radius:16px;background:rgba(255,255,255,.07)}.dtab.s{min-height:38px;font-size:14px}
 .subs::before{content:'내 구독';font-size:13px;color:#c9c2e6;align-self:center;min-width:2.6em;margin-right:2px}
+
+/* 입력 자동완성 */
+.add{position:relative}
+.suggest{position:absolute;top:calc(100% + 6px);left:0;right:0;z-index:15;background:var(--card);border:1.5px solid var(--line);border-radius:14px;box-shadow:0 18px 40px -16px rgba(0,0,0,.4);padding:6px;max-height:min(70vh,520px);overflow:auto}
+.sg{display:flex;gap:12px;align-items:center;width:100%;border:0;background:none;text-align:start;padding:6px;border-radius:10px;min-height:56px}
+.sg.on,.sg:hover{background:var(--line)}
+.sg img{width:40px;height:60px;object-fit:cover;border-radius:6px;background:var(--line);flex:none}.sg img.wide{width:72px;height:44px}
+.sg b{display:block;font-weight:700}.sg small{display:block;color:var(--mute);font-size:13px}
+.sgnote{margin:4px 6px 2px;font-size:12px;color:var(--mute)}

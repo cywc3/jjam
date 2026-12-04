@@ -50,7 +50,7 @@ function renderShelf() {
   $('#doingSec').hidden = !d.length; $('#shelf').innerHTML = d.map(i => `<div>${poster(i)}</div>`).join('');
 }
 function renderWall() {
-  const w = live().filter(i => i.status === 'want' && (filt === 'all' || i.type === filt) && (!q || (i.title + ' ' + (i.why || '')).toLowerCase().includes(q)));
+  const w = live().filter(i => i.status === 'want' && (filt === 'all' || i.type === filt) && (!q || norm(i.title + ' ' + (i.why || '')).includes(norm(q)) || norm(i.title).includes(norm(q).slice(0, Math.max(2, norm(q).length - 1)))));
   w.sort((a, b) => urgency(a) - urgency(b) || (b.created || 0) - (a.created || 0));
   $('#wall').innerHTML = w.length ? w.map(i => poster(i)).join('') : `<p class="mute">${items.size ? '여기엔 아직 없어요.' : '비어 있어요. 위에서 제목만 적어 넣어 보세요.'}</p>`;
   const done = [...items.values()].filter(i => i.status === 'done').sort((a, b) => (b.upd || 0) - (a.upd || 0));
@@ -124,18 +124,43 @@ async function searchTMDB(query) {
     return {
       img: 'https://image.tmdb.org/t/p/w500' + x.poster_path, thumb: 'https://image.tmdb.org/t/p/w185' + x.poster_path,
       name: x.title || x.name, sub: [(x.release_date || x.first_air_date || '').slice(0, 4), x.media_type === 'tv' ? '시리즈' : '영화'].filter(Boolean).join(' · '),
+      ref: { src: 'tmdb', type: x.media_type, id: x.id },
       meta: { type: 'tv', time: x.media_type === 'tv' && light ? 1 : 2, energy: light ? 1 : heavy ? 3 : 2, why: firstSentence(x.overview) }
     };
   });
 }
-// 한글 게임 제목 → 한국어 위키백과 문서의 영어판 제목 (예: 하데스 2 → Hades II)
+// 띄어쓰기·오타에 관대한 한국어 위키백과 검색으로 정확한 제목 후보 얻기
+async function wikiTitles(query) {
+  try {
+    const r = await fetch(`https://ko.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=4&format=json&origin=*`);
+    return ((await r.json()).query?.search || []).map(x => x.title.replace(/\s*\([^)]*\)\s*$/, '')).filter(Boolean);
+  } catch (e) { return []; }
+}
+// 제목 비슷한 정도 (글자 2개씩 묶어 겹치는 비율, 띄어쓰기·기호 무시)
+function similar(a, b) {
+  a = norm(a); b = norm(b); if (!a || !b) return 0; if (a === b) return 1;
+  const bg = s => { const m = new Map(); for (let i = 0; i < s.length - 1; i++) { const k = s.slice(i, i + 2); m.set(k, (m.get(k) || 0) + 1); } return m; };
+  const A = bg(a), B = bg(b); let hit = 0; for (const [k, n] of A) hit += Math.min(n, B.get(k) || 0);
+  return (2 * hit) / Math.max(1, a.length + b.length - 2);
+}
+async function searchTV(query) {
+  let r = await searchTMDB(query);
+  if (r.length < 3) {
+    const alts = [...new Set(await wikiTitles(query))].filter(t => norm(t) !== norm(query)).slice(0, 3);
+    for (const a of alts) r.push(...await searchTMDB(a).catch(() => []));
+  }
+  const seen = new Set(); r = r.filter(x => !seen.has(x.img) && seen.add(x.img));
+  return r.map((x, i) => ({ x, s: similar(x.name, query) * 2 - i * 0.02 })).sort((a, b) => b.s - a.s).map(v => v.x).slice(0, 12);
+}
+// 한글 게임 제목 → 한국어 위키백과 문서의 영어판 제목 (예: 하데스 2 → Hades II). 한글 제목은 기억해 뒀다가 표시에 씀
+const enToKo = new Map();
 async function koToEn(query) {
   try {
     const r = await fetch(`https://ko.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query + ' 게임')}&gsrlimit=5&prop=langlinks&lllang=en&format=json&origin=*`);
     const j = await r.json();
     return Object.values(j.query?.pages || {}).sort((a, b) => a.index - b.index)
-      .map(p => p.langlinks?.[0]?.['*']).filter(Boolean)
-      .map(t => t.replace(/\s*\((?:\d{4} )?video game\)$/i, '')).slice(0, 2);
+      .filter(p => p.langlinks?.[0]?.['*'])
+      .map(p => { const en = p.langlinks[0]['*'].replace(/\s*\((?:\d{4} )?video game\)$/i, ''); enToKo.set(norm(en), p.title.replace(/\s*\([^)]*\)\s*$/, '')); return en; }).slice(0, 2);
   } catch (e) { return []; }
 }
 async function rawgSearch(query) {
@@ -159,7 +184,8 @@ async function searchRAWG(query) {
     const g = (x.genres || []).map(v => v.slug), light = g.some(v => LIGHT_G.includes(v)), heavy = g.some(v => HEAVY_G.includes(v));
     return {
       img: x.background_image, thumb: x.background_image.replace('/media/games/', '/media/crop/600/400/games/'), wide: true,
-      name: x.name, sub: (x.released || '').slice(0, 4),
+      name: enToKo.get(norm(x.name)) || x.name, sub: [(x.released || '').slice(0, 4), enToKo.has(norm(x.name)) ? x.name : ''].filter(Boolean).join(' · '),
+      ref: { src: 'rawg', type: 'game', id: x.id },
       meta: { type: 'game', time: light ? 1 : heavy ? 3 : 2, energy: light ? 1 : heavy ? 3 : 2, why: (x.genres || []).map(v => v.name).slice(0, 3).join(' · ') }
     };
   });
@@ -172,7 +198,7 @@ async function searchPhotos(query) {
     .filter(p => p.imageinfo?.[0]?.thumburl && /jpeg|png|webp/.test(p.imageinfo[0].mime))
     .slice(0, 12).map(p => ({ img: p.imageinfo[0].thumburl, thumb: p.imageinfo[0].thumburl, wide: true, name: p.title.replace(/^File:|\.\w+$/g, ''), sub: 'Wikimedia', meta: {} }));
 }
-const SEARCH = { tv: searchTMDB, game: searchRAWG, act: searchPhotos };
+const SEARCH = { tv: searchTV, game: searchRAWG, act: searchPhotos };
 
 let lastResults = [];
 async function runPicker() {
@@ -200,8 +226,53 @@ async function applyPick(id, x) {
 async function autoFill(id) {
   const it = items.get(id); if (!it || !settings.auto) return;
   const fn = SEARCH[it.type]; if (it.type === 'act') return;
-  try { const r = await fn(it.title); if (r[0]) { await applyPick(id, r[0]); toast(`표지 넣었어요: ${r[0].name}`, '다른 표지', () => openEdit(id, true)); } }
-  catch (e) { toast(e.message); }
+  try {
+    const r = await fn(it.title), x = r[0]; if (!x) return toast(`"${it.title.slice(0, 16)}"에 맞는 작품을 못 찾았어요`, '직접 찾기', () => openEdit(id, true));
+    const before = { ...items.get(id) };
+    await applyPick(id, x);
+    // 제목이 충분히 비슷하면 정확한 제목으로 고침 (띄어쓰기·오타 보정)
+    if (norm(x.name) !== norm(it.title) || x.name !== it.title) {
+      if (similar(x.name, it.title) >= 0.5) { await patch(id, { title: x.name, ref: x.ref }); return toast(`"${x.name}"(으)로 맞췄어요`, '되돌리기', () => put(before)); }
+    } else await patch(id, { ref: x.ref });
+    toast(`표지 넣었어요: ${x.name}`, '다른 표지', () => openEdit(id, true));
+  } catch (e) { toast(e.message); }
+}
+
+/* ---------- 입력 자동완성 ---------- */
+let sugList = [], sugIdx = -1, sugSeq = 0, sugTimer;
+function closeSug() { $('#suggest').hidden = true; sugList = []; sugIdx = -1; }
+function drawSug() {
+  const el = $('#suggest');
+  if (!sugList.length) { el.hidden = true; return; }
+  el.innerHTML = sugList.map((x, i) => `<button type="button" role="option" class="sg ${i === sugIdx ? 'on' : ''}" data-sug="${i}" aria-selected="${i === sugIdx}"><img src="${esc(safeUrl(x.thumb))}" alt="" class="${x.wide ? 'wide' : ''}"><span><b>${esc(x.name)}</b><small>${esc(x.sub || '')}</small></span></button>`).join('')
+    + '<p class="sgnote">Enter만 누르면 입력한 그대로 담고, 맞는 작품을 찾아 제목을 맞춰요</p>';
+  el.hidden = false;
+}
+$('#addInput').addEventListener('input', () => {
+  clearTimeout(sugTimer); const qv = $('#addInput').value.trim();
+  if (qv.length < 2 || addType === 'act') return closeSug();
+  sugTimer = setTimeout(async () => {
+    const my = ++sugSeq;
+    try { const r = await SEARCH[addType](qv); if (my !== sugSeq || $('#addInput').value.trim() !== qv) return; sugList = r.slice(0, 6); sugIdx = -1; drawSug(); }
+    catch (e) { closeSug(); }
+  }, 350);
+});
+$('#addInput').addEventListener('keydown', e => {
+  if ($('#suggest').hidden) return;
+  if (e.key === 'ArrowDown') { e.preventDefault(); sugIdx = Math.min(sugList.length - 1, sugIdx + 1); drawSug(); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); sugIdx = Math.max(-1, sugIdx - 1); drawSug(); }
+  else if (e.key === 'Escape') closeSug();
+  else if (e.key === 'Enter' && sugIdx >= 0) { e.preventDefault(); addFromSug(sugList[sugIdx]); }
+});
+$('#addInput').addEventListener('blur', () => setTimeout(closeSug, 200));
+$('#suggest').addEventListener('mousedown', e => e.preventDefault()); // 클릭 전에 입력칸 blur로 닫히지 않게
+$('#suggest').addEventListener('click', e => { const b = e.target.closest('[data-sug]'); if (b) addFromSug(sugList[+b.dataset.sug]); });
+async function addFromSug(x) {
+  if (!x) return; closeSug(); sugSeq++; $('#addInput').value = '';
+  if (inMine(x.name)) return toast(`"${x.name}"은(는) 이미 목록에 있어요`);
+  const m = x.meta || {};
+  const it = { id: newId(), title: x.name, type: m.type || addType, time: m.time || 2, energy: m.energy || 2, status: 'want', why: m.why || '', whyAuto: true, metaAuto: true, prog: '', due: '', img: x.img, ref: x.ref, created: Date.now() };
+  await put(it); toast(`"${x.name.slice(0, 20)}" 담았어요`, '자세히', () => openEdit(it.id));
 }
 
 /* ---------- uploads ---------- */
@@ -284,7 +355,7 @@ $('#filters').addEventListener('click', e => { const b = e.target.closest('butto
 $('#search').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); renderWall(); });
 $('#addType').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; addType = b.dataset.t; seg($('#addType'), addType, 'data-t'); });
 $('#addForm').addEventListener('submit', async e => {
-  e.preventDefault(); const t = $('#addInput').value.trim(); if (!t) return;
+  e.preventDefault(); const t = $('#addInput').value.trim(); if (!t) return; closeSug(); sugSeq++;
   const it = { id: newId(), title: t.slice(0, 80), type: addType, time: 2, energy: 2, status: 'want', why: '', prog: '', due: '', img: '', created: Date.now() };
   $('#addInput').value = ''; await put(it);
   if (settings.auto && addType !== 'act') autoFill(it.id); else toast(`"${t.slice(0, 20)}" 담았어요`, '자세히', () => openEdit(it.id));
