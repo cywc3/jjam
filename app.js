@@ -407,12 +407,18 @@ async function tmdb(path) {
 }
 let provP = null;
 const loadProviders = () => (provP ||= loadProvidersRaw().catch(e => { provP = null; throw e; }));
+let provNames = [], provFound = new Set(); // 진단용: TMDB가 한국에서 아는 서비스 이름들
 async function loadProvidersRaw() {
-  const ids = new Set();
+  const ids = new Set(), names = new Set();
   for (const t of ['tv', 'movie']) {
     const j = await tmdb(`/watch/providers/${t}?watch_region=KR`);
-    for (const p of j.results || []) { const o = OTT.find(o => o.re.test(p.provider_name)); if (o) { provMap[p.provider_id] = o.k; ids.add(p.provider_id); } }
+    for (const p of j.results || []) {
+      names.add(p.provider_name);
+      const o = OTT.find(o => o.re.test(p.provider_name)); if (o) { provMap[p.provider_id] = o.k; ids.add(p.provider_id); provFound.add(o.k); }
+    }
   }
+  provNames = [...names].sort(); console.info('[짬 나면] TMDB 한국 서비스 목록:', provNames.join(', '));
+  if (dData) renderDiscover();
   return [...ids];
 }
 // 작품별 "한국에서 어디서 볼 수 있나" (하루 캐시)
@@ -588,6 +594,10 @@ const inMine = t => [...items.values()].some(i => norm(i.title) === norm(t));
 const avail = it => (it.type === 'game' && !gp) || it.where.some(k => subs().includes(k));
 function renderSubs() {
   $('#subs').innerHTML = OTT.map(o => `<button type="button" class="sub" style="--c:${o.c}" data-sub="${o.k}" aria-pressed="${subs().includes(o.k)}"><i></i>${o.name}</button>`).join('');
+  // 내가 켠 서비스인데 TMDB(JustWatch) 한국 데이터에 없으면 알려주기
+  const miss = provNames.length ? OTT.filter(o => !o.game && subs().includes(o.k) && !provFound.has(o.k)) : [];
+  $('#subsNote').hidden = !miss.length;
+  if (miss.length) $('#subsNote').innerHTML = `${miss.map(o => esc(o.name)).join(', ')}: TMDB 한국 데이터에서 찾지 못해서 "어디서 볼 수 있나"에 표시되지 않아요. <details><summary>TMDB가 아는 한국 서비스 ${provNames.length}개 보기</summary>${provNames.map(esc).join(', ')}</details>`;
 }
 function dcard(it, n) {
   const on = avail(it), had = inMine(it.title);
