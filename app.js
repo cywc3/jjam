@@ -118,12 +118,34 @@ async function searchTMDB(query) {
     };
   });
 }
-async function searchRAWG(query) {
-  if (!settings.rawg) throw new Error('설정(⚙)에서 RAWG 키를 넣어 주세요');
+// 한글 게임 제목 → 한국어 위키백과 문서의 영어판 제목 (예: 하데스 2 → Hades II)
+async function koToEn(query) {
+  try {
+    const r = await fetch(`https://ko.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query + ' 게임')}&gsrlimit=5&prop=langlinks&lllang=en&format=json&origin=*`);
+    const j = await r.json();
+    return Object.values(j.query?.pages || {}).sort((a, b) => a.index - b.index)
+      .map(p => p.langlinks?.[0]?.['*']).filter(Boolean)
+      .map(t => t.replace(/\s*\((?:\d{4} )?video game\)$/i, '')).slice(0, 2);
+  } catch (e) { return []; }
+}
+async function rawgSearch(query) {
   const r = await fetch(`https://api.rawg.io/api/games?key=${encodeURIComponent(settings.rawg)}&search=${encodeURIComponent(query)}&page_size=12`);
   if (!r.ok) throw new Error('RAWG 오류 ' + r.status);
-  const j = await r.json();
-  return (j.results || []).filter(x => x.background_image).map(x => {
+  return (await r.json()).results || [];
+}
+async function searchRAWG(query) {
+  if (!settings.rawg) throw new Error('설정(⚙)에서 RAWG 키를 넣어 주세요');
+  let list = [];
+  if (/[가-힣]/.test(query)) {
+    const en = await koToEn(query);
+    for (const t of en) list.push(...await rawgSearch(t));
+    if (!list.length) list = await rawgSearch(query);
+  } else list = await rawgSearch(query);
+  // 중복 제거, 인기 없는 동명 게임은 뒤로
+  const seen = new Set(); list = list.filter(x => x.background_image && !seen.has(x.id) && seen.add(x.id));
+  const top = Math.max(0, ...list.map(x => x.added || 0));
+  if (top >= 200) list = [...list.filter(x => (x.added || 0) >= 20), ...list.filter(x => (x.added || 0) < 20)];
+  return list.slice(0, 12).map(x => {
     const g = (x.genres || []).map(v => v.slug), light = g.some(v => LIGHT_G.includes(v)), heavy = g.some(v => HEAVY_G.includes(v));
     return {
       img: x.background_image, thumb: x.background_image.replace('/media/games/', '/media/crop/600/400/games/'), wide: true,
