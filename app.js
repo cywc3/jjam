@@ -594,16 +594,24 @@ async function loadOtt(key) {
   await loadProviders();
   const ids = [...(provIds[key] || [])].join('|');
   if (!ids) throw new Error(`TMDB 한국 데이터에 ${OTTK[key].name} 정보가 없어요`);
-  const q = `language=ko-KR&watch_region=KR&with_watch_providers=${ids}&with_watch_monetization_types=flatrate|ads|free&sort_by=popularity.desc`;
-  const [tv, mv] = await Promise.all([tmdb(`/discover/tv?${q}`), tmdb(`/discover/movie?${q}`)]);
-  const all = [...(tv.results || []).map(x => tmdbItem(x, 'tv')), ...(mv.results || []).map(x => tmdbItem(x, 'movie'))];
-  const raw = [...(tv.results || []), ...(mv.results || [])];
-  const w = i => (raw[i].popularity || 0) * (raw[i].original_language === 'ko' ? 2.5 : 1);
-  const list = all.map((it, i) => ({ it, w: w(i) })).sort((a, b) => b.w - a.w).slice(0, 24).map(x => x.it);
-  return withWhere(list);
+  // 최신: 시리즈는 최근 6개월 안에 회차가 나온 것, 영화는 최근 18개월 안에 공개된 것
+  const base = `language=ko-KR&watch_region=KR&with_watch_providers=${ids}&with_watch_monetization_types=flatrate|ads|free&sort_by=popularity.desc`;
+  const tvQ = `${base}&air_date.gte=${ymdOff(6)}`, mvQ = `${base}&primary_release_date.gte=${ymdOff(18)}`;
+  const [tvKo, mvKo, tvAll, mvAll] = await Promise.all([
+    tmdb(`/discover/tv?${tvQ}&with_original_language=ko`), tmdb(`/discover/movie?${mvQ}&with_original_language=ko`),
+    tmdb(`/discover/tv?${tvQ}`), tmdb(`/discover/movie?${mvQ}`),
+  ]);
+  const pick = (a, b, n) => { // 시리즈·영화를 인기순으로 섞어서 n개
+    const r = [...(a.results || []).map(x => [x, 'tv']), ...(b.results || []).map(x => [x, 'movie'])];
+    return r.sort((x, y) => (y[0].popularity || 0) - (x[0].popularity || 0)).slice(0, n);
+  };
+  const ko = pick(tvKo, mvKo, 16);
+  const seen = new Set(ko.map(([x, t]) => t + x.id));
+  const other = pick(tvAll, mvAll, 40).filter(([x, t]) => x.original_language !== 'ko' && !seen.has(t + x.id)).slice(0, 24 - ko.length >= 8 ? 24 - ko.length : 8);
+  return withWhere([...ko, ...other].map(([x, t]) => tmdbItem(x, t)));
 }
 const secList = () => {
-  const ott = subs().filter(k => OTTK[k] && !OTTK[k].game).map(k => ({ k: 'ott:' + k, g: 'tv', b: OTTK[k].name, t: `${OTTK[k].name}에서 인기`, s: '이 서비스에서 볼 수 있는 시리즈·영화 · 한국 작품 우선' }));
+  const ott = subs().filter(k => OTTK[k] && !OTTK[k].game).map(k => ({ k: 'ott:' + k, g: 'tv', b: OTTK[k].name, t: `${OTTK[k].name}에서 인기`, s: '최근 6개월 방영 시리즈 · 최근 1년 반 영화 · 한국 작품 먼저' }));
   const i = SECS.findIndex(x => x.k === 'kmovie') + 1;
   return [...SECS.slice(0, i), ...ott, ...SECS.slice(i)];
 };
