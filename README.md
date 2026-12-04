@@ -1,2 +1,41 @@
-# jjam
-짬날때 사용하는 취미개발
+# 짬 나면
+
+보고 싶은 드라마, 하고 싶은 게임, 해보고 싶은 활동을 모아두고
+"지금 시간·기분"에 맞춰 골라주는 개인용 웹앱. GitHub Pages + Supabase.
+
+- 시간(30분/2시간/하루) × 기분(피곤/보통/의욕)으로 추천 3장, "하나만 뽑아줘"
+- 하던 중 선반, 포스터 벽, 마감 D-day, 다 한 것
+- 탭: 하고 싶음 → 하는 중 → 다 했음 / 길게 누르기(우클릭): 편집 / `+1화`
+- 표지: TMDB(드라마·영화), RAWG(게임), Wikimedia(활동 사진) 검색 → 클릭으로 적용.
+  새로 담으면 첫 번째 결과로 자동 적용. 붙여넣기·파일 업로드도 가능
+- PC·폰 실시간 동기화, 홈 화면 설치(PWA), JSON 백업
+
+## 설정 순서
+
+### 1. Supabase
+1. supabase.com 에서 새 프로젝트 생성
+2. **SQL Editor** → `supabase/schema.sql` 내용 붙여넣고 Run
+3. **Authentication → URL Configuration**
+   - Site URL: `https://<github아이디>.github.io/<레포이름>/`
+   - Redirect URLs 에도 같은 주소 추가
+4. **Project Settings → API** 에서 Project URL 과 `anon`(또는 publishable) 키를 복사해
+   `config.js` 에 넣고 커밋 (이 키는 공개용이에요. 데이터는 RLS로 본인만 접근)
+
+### 2. GitHub Pages
+레포 **Settings → Pages → Build and deployment → Deploy from a branch → `main` / root** → Save.
+1~2분 뒤 `https://<github아이디>.github.io/<레포이름>/` 에서 열려요.
+
+### 3. 앱 안에서
+1. 이메일로 로그인 링크 받기 → 메일의 링크를 **같은 기기**에서 열기
+2. ⚙ 설정에 키 입력 (계정에만 저장, 레포에는 안 들어감)
+   - TMDB: themoviedb.org → 설정 → API → **API 읽기 액세스 토큰**
+   - RAWG: rawg.io/apidocs → API 키
+3. 폰에서는 브라우저 메뉴 → **홈 화면에 추가**
+
+## 파일
+| 파일 | 역할 |
+|---|---|
+| `index.html` / `style.css` / `app.js` | 앱 |
+| `config.js` | Supabase URL·공개 키 |
+| `sw.js` / `manifest.webmanifest` | 오프라인 껍데기, 홈 화면 설치 |
+| `supabase/schema.sql` | 테이블·권한·저장소 |
