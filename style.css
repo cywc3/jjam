@@ -244,3 +244,6 @@ details.done summary{cursor:pointer;font-weight:700;min-height:44px;display:flex
 #shelfBtn[hidden]{display:none}#shelfBtn{cursor:pointer;text-decoration:none}
 .dseen{position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.72);color:#fff;font-size:12px;font-weight:700;padding:3px 8px;border-radius:999px}.dcard.seen .dimg{opacity:.6}
 .stars{display:flex;align-items:center;gap:2px;flex-wrap:wrap}.star{background:none;border:0;font-size:28px;line-height:1;padding:4px 2px;color:var(--line);cursor:pointer;min-width:36px;min-height:40px}.star.on{color:#f5b301}.star.half{background:linear-gradient(90deg,#f5b301 50%,var(--line) 50%);-webkit-background-clip:text;background-clip:text;color:transparent}.stars .small{margin-left:8px}.rate{color:#c98f00;font-weight:700;font-size:13px;margin-left:6px}#fWatcha[hidden]{display:none}
+.dadd2{position:absolute;right:8px;bottom:8px;display:flex;gap:6px}.dadd2 .dadd{position:static}.dadd.tog{background:#ffe3ec;color:#b0164f}body.tog .hero{background:linear-gradient(160deg,#ffe9f0,transparent 70%)}
+.dseen{bottom:auto;top:8px;left:auto;right:8px}
+@media(max-width:600px){.dadd2{left:5px;right:5px;bottom:5px;gap:4px}.dadd2 .dadd{flex:1;padding:0 4px}.dseen{top:5px;right:5px;font-size:11px}.tabs a{padding-inline:10px}}

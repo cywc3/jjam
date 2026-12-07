@@ -56,7 +56,12 @@ function poster(it, extra = '') {
     <div style="${pl ? 'padding-right:64px' : ''}"><div class="ptitle">${esc(it.title)}</div>${it.prog && it.status === 'doing' ? `<span class="pprog">▶ ${esc(it.prog)}</span>` : ''}${it.why ? `<div class="pwhy">${esc(it.why)}</div>` : ''}</div>${pl}
   </div>`;
 }
-const live = () => [...items.values()].filter(i => i.status !== 'done');
+// 내 목록 / 같이 보는 목록: 항목의 list가 'together'면 같이 보는 목록에만 보임
+let curList = 'mine';
+const inView = i => (i.list === 'together') === (curList === 'together');
+const viewItems = () => [...items.values()].filter(inView);
+const LIST_NAME = { mine: '내 목록', together: '같이 보는 목록' };
+const live = () => viewItems().filter(i => i.status !== 'done');
 const urgency = it => { const d = daysTo(it.due); return d === null ? 9999 : d; };
 function score(it) {
   let s = 0; if (it.status === 'doing') s += 30; if (it.status === 'paused') s -= 12; const d = daysTo(it.due); if (d !== null && d >= 0 && d <= 21) s += 22 - d;
@@ -76,7 +81,7 @@ function renderGenres() {
 function renderRecs() {
   renderGenres();
   const f = fits().sort((a, b) => score(b) - score(a)).slice(0, 3);
-  $('#recs').innerHTML = f.length ? f.map(i => poster(i)).join('') : `<div class="empty">${items.size ? '이 조건에 맞는 게 없어요. 종류나 장르를 바꿔 보세요.' : '위 입력칸에 보고 싶은 걸 하나 적어 보세요.'}</div>`;
+  $('#recs').innerHTML = f.length ? f.map(i => poster(i)).join('') : `<div class="empty">${viewItems().length ? '이 조건에 맞는 게 없어요. 종류나 장르를 바꿔 보세요.' : '위 입력칸에 보고 싶은 걸 하나 적어 보세요.'}</div>`;
   const n = fits().length; $('#recNote').textContent = n > 3 ? `조건에 맞는 ${n}개 중 하던 것·마감 임박한 것 먼저, 나머지는 그때그때 섞어서 골랐어요.` : '';
 }
 function renderShelf() {
@@ -86,11 +91,11 @@ function renderShelf() {
 function renderWall() {
   const w = live().filter(i => i.status === 'want' && (filt === 'all' || kindOf(i) === filt) && (!q || norm(i.title + ' ' + (i.why || '')).includes(norm(q)) || norm(i.title).includes(norm(q).slice(0, Math.max(2, norm(q).length - 1)))));
   w.sort((a, b) => urgency(a) - urgency(b) || (b.created || 0) - (a.created || 0));
-  $('#wall').innerHTML = w.length ? w.map(i => poster(i)).join('') : `<p class="mute">${items.size ? '여기엔 아직 없어요.' : '비어 있어요. 위에서 제목만 적어 넣어 보세요.'}</p>`;
+  $('#wall').innerHTML = w.length ? w.map(i => poster(i)).join('') : `<p class="mute">${viewItems().length ? '여기엔 아직 없어요.' : '비어 있어요. 위에서 제목만 적어 넣어 보세요.'}</p>`;
   const li = i => `<li><button data-edit="${esc(i.id)}"><span class="dot" style="background:${SH[vis(i)]?.[0] || '#999'}"></span>${esc(i.title)}${i.prog ? `<span class="mute small">${esc(i.prog)}</span>` : ''}<span class="mute" style="margin-inline-start:auto;font-size:13px">${KIND[kindOf(i)] || ''}</span></button></li>`;
-  const ps = [...items.values()].filter(i => i.status === 'paused').sort((a, b) => (b.upd || 0) - (a.upd || 0));
+  const ps = viewItems().filter(i => i.status === 'paused').sort((a, b) => (b.upd || 0) - (a.upd || 0));
   $('#pausedBox').hidden = !ps.length; $('#pausedSum').textContent = `하다 만 것 ${ps.length}개`; $('#pausedList').innerHTML = ps.map(li).join('');
-  const done = [...items.values()].filter(i => i.status === 'done').sort((a, b) => (b.upd || 0) - (a.upd || 0));
+  const done = viewItems().filter(i => i.status === 'done').sort((a, b) => (b.upd || 0) - (a.upd || 0));
   $('#doneSum').textContent = `다 한 것 ${done.length}개`;
   $('#doneList').innerHTML = done.map(i => i.rating ? li(i).replace('<span class="mute" style="margin-inline-start:auto', `<span class="rate">★${i.rating}</span><span class="mute" style="margin-inline-start:auto`) : `<li><button data-edit="${esc(i.id)}"><span class="dot" style="background:${SH[vis(i)]?.[0] || '#999'}"></span>${esc(i.title)}<span class="mute" style="margin-inline-start:auto;font-size:13px">${KIND[kindOf(i)] || ''}</span></button></li>`).join('');
 }
@@ -332,7 +337,7 @@ async function addFromSug(x) {
   if (!x) return; closeSug(); sugSeq++; $('#addInput').value = '';
   if (inMine(x.name)) return toast(`"${x.name}"은(는) 이미 목록에 있어요`);
   const m = x.meta || {};
-  const it = { id: newId(), title: x.name, type: m.type || (addType === 'mobile' ? 'game' : addType), sub: m.sub || (addType === 'mobile' ? 'mobile' : undefined), genres: m.genres || [], time: m.time || 2, energy: m.energy || 2, status: 'want', why: m.why || '', whyAuto: true, metaAuto: true, prog: '', due: '', img: x.img, ref: x.ref, created: Date.now() };
+  const it = { id: newId(), title: x.name, type: m.type || (addType === 'mobile' ? 'game' : addType), sub: m.sub || (addType === 'mobile' ? 'mobile' : undefined), genres: m.genres || [], time: m.time || 2, energy: m.energy || 2, status: 'want', why: m.why || '', whyAuto: true, metaAuto: true, prog: '', due: '', img: x.img, ref: x.ref, created: Date.now(), list: curList };
   await put(it); toast(`"${x.name.slice(0, 20)}" 담았어요`, '자세히', () => openEdit(it.id));
 }
 
@@ -437,7 +442,7 @@ $('#search').addEventListener('input', e => { q = e.target.value.trim().toLowerC
 $('#addType').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; addType = b.dataset.t; seg($('#addType'), addType, 'data-t'); });
 $('#addForm').addEventListener('submit', async e => {
   e.preventDefault(); const t = $('#addInput').value.trim(); if (!t) return; closeSug(); sugSeq++;
-  const it = { id: newId(), title: t.slice(0, 80), type: addType === 'mobile' ? 'game' : addType, sub: addType === 'mobile' ? 'mobile' : undefined, time: 2, energy: 2, status: 'want', why: '', prog: '', due: '', img: '', created: Date.now() };
+  const it = { id: newId(), title: t.slice(0, 80), type: addType === 'mobile' ? 'game' : addType, sub: addType === 'mobile' ? 'mobile' : undefined, time: 2, energy: 2, status: 'want', why: '', prog: '', due: '', img: '', created: Date.now(), list: curList };
   $('#addInput').value = ''; await put(it);
   if (settings.auto && addType !== 'act') autoFill(it.id); else toast(`"${t.slice(0, 20)}" 담았어요`, '자세히', () => openEdit(it.id));
 });
@@ -509,7 +514,7 @@ function drawFormGenres() {
 function fillForm(it, metaOnly) {
   ev = { ...ev, type: it.type, kind: kindOf(it), genres: [...(it.genres || [])] };
   drawFormGenres();
-  if (!metaOnly) { ev.status = it.status; ev.rating = it.rating || 0; }
+  if (!metaOnly) { ev.status = it.status; ev.rating = it.rating || 0; ev.list = it.list === 'together' ? 'together' : 'mine'; }
   for (const g of form.querySelectorAll('.segs[data-k]')) seg(g, ev[g.dataset.k]);
   $('#fWhy').value = it.why || ''; drawStars();
   if (!metaOnly) { $('#fTitle').value = it.title; $('#fProg').value = it.prog || ''; $('#fDue').value = it.due || ''; }
@@ -554,7 +559,7 @@ document.addEventListener('paste', e => {
 form.addEventListener('submit', e => {
   e.preventDefault(); const it = items.get(editId); if (!it) return close();
   const why = $('#fWhy').value.trim();
-  const n = { ...it, title: $('#fTitle').value.trim() || it.title, type: ev.type, sub: ev.type === 'tv' ? ev.kind : ev.kind === 'mobile' ? 'mobile' : undefined, genres: ev.genres, status: ev.status, rating: ev.rating || 0, why, prog: $('#fProg').value.trim(), due: $('#fDue').value };
+  const n = { ...it, title: $('#fTitle').value.trim() || it.title, type: ev.type, sub: ev.type === 'tv' ? ev.kind : ev.kind === 'mobile' ? 'mobile' : undefined, genres: ev.genres, status: ev.status, list: ev.list || 'mine', rating: ev.rating || 0, why, prog: $('#fProg').value.trim(), due: $('#fDue').value };
   if (ev.genres.join() !== (it.genres || []).join()) n.genresAuto = false; // 직접 고친 장르는 자동으로 덮어쓰지 않음
   if (why !== (it.why || '')) n.whyAuto = false; // 직접 고친 소개는 이후 표지를 바꿔도 유지
   if (ev.type !== it.type || ev.kind !== kindOf(it)) n.metaAuto = false;
@@ -958,11 +963,11 @@ function renderSubs() {
   if (miss.length) $('#subsNote').innerHTML = `${miss.map(o => esc(o.name)).join(', ')}: TMDB 한국 데이터에서 찾지 못해서 "어디서 볼 수 있나"에 표시되지 않아요. <details><summary>TMDB가 아는 한국 서비스 ${provNames.length}개 보기</summary>${provNames.map(esc).join(', ')}</details>`;
 }
 function dcard(it, n) {
-  const on = avail(it), had = inMine(it.title), seen = it.type !== 'game' && seenOf(it.title);
+  const on = avail(it), had = inMine(it.title), hadIn = had && [...items.values()].find(i => norm(i.title) === norm(it.title)), seen = it.type !== 'game' && seenOf(it.title);
   const where = it.type === 'game' && !gp ? '' : `<div class="where">${it.where.length ? it.where.map(k => k === 'rent' ? '<span>대여·구매만</span>' : k === 'theater' ? '<span class="on" style="--c:#7a5af8">극장 상영 중</span>' : !OTTK[k] ? '' : `<span class="${subs().includes(k) ? 'on' : ''}" style="--c:${OTTK[k].c}">${OTTK[k].name}</span>`).join('') : (it.type === 'game' ? '<span>게임패스 없음</span>' : '<span>국내 스트리밍 없음</span>')}</div>`;
   return `<div class="dcard ${on ? '' : 'off'} ${seen?.exact ? 'seen' : ''} ${it.type === 'game' && !it.poster ? 'wide' : ''}">
     <div class="dimg" style="${safeUrl(it.img) ? `background-image:url('${safeUrl(it.img)}')` : ''}"><span class="drank">${esc(it.rank || n)}</span>${seen ? `<span class="dseen">${seen.exact ? '봤음' : seen.part ? '일부 시즌 봤음' : '이전 시즌 봤음'}${seen.r ? ' ★' + seen.r : ''}</span>` : ''}
-      <button type="button" class="dadd" data-dadd="${esc(it.src + ':' + it.type + ':' + it.id)}" ${had ? 'disabled' : ''}>${had ? '담음 ✓' : '+ 담기'}</button></div>
+      ${had ? `<button type="button" class="dadd" disabled>${hadIn?.list === 'together' ? '같이 봄 ✓' : '내 목록 ✓'}</button>` : `<span class="dadd2"><button type="button" class="dadd" data-dadd="${esc(it.src + ':' + it.type + ':' + it.id)}" data-dlist="mine">+ 내 목록</button>${it.type !== 'game' ? `<button type="button" class="dadd tog" data-dadd="${esc(it.src + ':' + it.type + ':' + it.id)}" data-dlist="together">+ 같이</button>` : ''}</span>`}</div>
     <div class="dtitle">${esc(it.title)}</div>
     <div class="dsub">${[it.year, it.kindUnknown ? '' : { tv: '시리즈', movie: '영화', game: '게임' }[it.type]].filter(Boolean).join(' · ')}</div>
     ${where}${it.overview ? `<div class="dover">${esc(it.overview)}</div>` : ''}
@@ -1015,15 +1020,15 @@ $('#dTabs').addEventListener('click', e => {
   try { localStorage.setItem('jjam-dsec', dSec); localStorage.setItem('jjam-dsub', JSON.stringify(lastSub)); } catch (err) { }
   renderDiscover(); loadSec(dSec).catch(() => { });
 });
-async function addFromDiscover(key) {
+async function addFromDiscover(key, list = 'mine') {
   const [src, type, id] = key.split(':');
   const it = Object.values(dData?.L || {}).flat().find(x => x.src === src && x.type === type && String(x.id) === id); if (!it || inMine(it.title)) return;
   let time = 2, energy = 2;
   if (src === 'tmdb') { const g = it.genre_ids, light = g.some(v => LIGHT_TV.includes(v)), heavy = g.some(v => HEAVY_TV.includes(v)); time = type === 'tv' && light ? 1 : 2; energy = light ? 1 : heavy ? 3 : 2; }
   else { const g = it.genres || [], light = g.some(v => LIGHT_G.includes(v)), heavy = g.some(v => HEAVY_G.includes(v)); time = energy = light ? 1 : heavy ? 3 : 2; }
   const why = src === 'tmdb' ? firstSentence(it.desc || '') : it.overview;
-  const n = { id: newId(), title: it.title, type: type === 'game' ? 'game' : 'tv', sub: type === 'movie' ? 'movie' : type === 'tv' ? 'drama' : undefined, genres: src === 'tmdb' ? genresTmdb(it.genre_ids) : genresRawg(it.genres), time, energy, status: 'want', why, whyAuto: true, metaAuto: true, prog: '', due: '', img: it.big || it.img, ott: it.where, ref: { src, type, id }, created: Date.now() };
-  await put(n); renderDiscover(); toast(`"${it.title.slice(0, 18)}" 담았어요`, '내 목록 보기', () => { location.hash = ''; });
+  const n = { id: newId(), title: it.title, type: type === 'game' ? 'game' : 'tv', sub: type === 'movie' ? 'movie' : type === 'tv' ? 'drama' : undefined, genres: src === 'tmdb' ? genresTmdb(it.genre_ids) : genresRawg(it.genres), time, energy, status: 'want', why, whyAuto: true, metaAuto: true, prog: '', due: '', img: it.big || it.img, ott: it.where, ref: { src, type, id }, created: Date.now(), list };
+  await put(n); renderDiscover(); toast(`"${it.title.slice(0, 18)}" ${LIST_NAME[list]}에 담았어요`, '보러 가기', () => { location.hash = list === 'together' ? 'together' : ''; });
 }
 let subsTimer;
 $('#subs').addEventListener('click', e => {
@@ -1044,11 +1049,12 @@ $('#wFile').addEventListener('change', async e => {
   } catch (err) { toast('CSV를 읽지 못했어요: ' + err.message, null, null, 8000); }
 });
 $('#wClear').addEventListener('click', async () => { watcha = null; wIdx = null; await saveSettings(true); syncWatchaNote(); toast('왓챠피디아 백업을 지웠어요'); if (dData) renderDiscover(); });
-document.addEventListener('click', e => { const b = e.target.closest('[data-dadd]'); if (b && !b.disabled) addFromDiscover(b.dataset.dadd); });
+document.addEventListener('click', e => { const b = e.target.closest('[data-dadd]'); if (b && !b.disabled) addFromDiscover(b.dataset.dadd, b.dataset.dlist || 'mine'); });
 function route() {
-  const disc = location.hash === '#discover';
+  const disc = location.hash === '#discover', tog = location.hash === '#together';
   $('#mine').hidden = disc; $('#discover').hidden = !disc;
-  document.querySelectorAll('.tabs a').forEach(a => a.toggleAttribute('aria-current', a.dataset.tab === (disc ? 'discover' : 'mine')));
+  if (!disc) { const nl = tog ? 'together' : 'mine'; if (nl !== curList) { curList = nl; K = 'all'; G = 'all'; } document.body.classList.toggle('tog', tog); $('#h-now').textContent = tog ? '같이 짬이 났다면,' : '지금 짬이 났다면,'; render(); }
+  document.querySelectorAll('.tabs a').forEach(a => a.toggleAttribute('aria-current', a.dataset.tab === (disc ? 'discover' : tog ? 'together' : 'mine')));
   document.querySelectorAll('.tabs a[aria-current]').forEach(a => a.setAttribute('aria-current', 'page'));
   if (disc && user) openDiscover();
 }
