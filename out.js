@@ -90,11 +90,38 @@ function guessCat(x) {
   return null;
 }
 const region = a => (a || '').split(/\s+/).slice(1, 3).join(' ');
-const dong = a => (a || '').split(/\s+/).find(w => /[동읍면리가]$|\d가$/.test(w)) || region(a);
+
+/* ---------- 네이버 지도 공유 텍스트 → 이름·주소·링크 ---------- */
+// 예: "[네이버 지도]\n시흥프리미엄아울렛\n경기 시흥시 서해안로 699\nhttps://naver.me/xxxx"
+const NAVER_RE = /https:\/\/(?:naver\.me|(?:m\.)?map\.naver\.com|(?:m\.)?place\.naver\.com)\/[^\s'"<>]+/;
+export const isNaverShare = t => NAVER_RE.test(t || '');
+function parseNaver(text) {
+  const m = (text || '').match(NAVER_RE); if (!m) return null;
+  const lines = text.replace(m[0], '\n').split(/\n+/).map(l => l.trim()).filter(l => l && !/^\[?(네이버\s*지도|NAVER\s*Map)\]?$/i.test(l));
+  const isAddr = l => /^(서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|충청|전북|전남|전라|경북|경남|경상|제주)/.test(l) && /\d/.test(l);
+  const addr = lines.find(isAddr) || '', name = (lines.find(l => !isAddr(l)) || '').replace(/^\[|\]$/g, '').slice(0, 80);
+  return { url: m[0], name, addr };
+}
+async function geocode(addr) {
+  const k = await kakao(), S = k.maps.services;
+  return new Promise(res => new S.Geocoder().addressSearch(addr, (d, st) => res(st === S.Status.OK && d[0] ? { lat: +d[0].y, lng: +d[0].x, addr: d[0].road_address?.address_name || d[0].address_name, jibun: d[0].address?.address_name || d[0].address_name } : null)));
+}
+const bigrams = t => { t = (t || '').replace(/[\s()·\-]/g, ''); const a = []; for (let i = 0; i < t.length - 1; i++) a.push(t.slice(i, i + 2)); return a; };
+const likeName = (a, b) => { const A = bigrams(a), B = new Set(bigrams(b)); return A.length ? A.filter(x => B.has(x)).length / A.length : 0; };
+// 네이버 이름·주소로 카카오의 같은 장소를 찾음 (주소 → 좌표 → 그 근처에서 이름 비슷한 곳). 못 찾으면 주소 좌표만
+async function matchNaver(n) {
+  let at = n.addr ? await geocode(n.addr).catch(() => null) : null;
+  const q = n.name || n.addr; if (!q) return at ? { name: n.name, ...at } : null;
+  let r = await kSearch(q, at ? { at, radius: 1000, sort: 'dist' } : {}).catch(() => []);
+  if (!r.length && at) r = await kSearch(n.name.split(/\s+/)[0], { at, radius: 500, sort: 'dist' }).catch(() => []);
+  const best = r.map(x => ({ x, s: likeName(n.name, x.name) + likeName(x.name, n.name) - (at ? dist(at, x) / 2000 : 0) })).sort((a, b) => b.s - a.s)[0];
+  if (best && (best.s > 0.5 || (at && dist(at, best.x) < 150))) return best.x;
+  return at ? { name: n.name, ...at } : r[0] || null;
+}
 
 /* ---------- 지도 링크 ---------- */
 const placeName = p => p.place?.name || p.title;
-const naverUrl = p => safeUrl(p.naver) || `https://map.naver.com/p/search/${encodeURIComponent((placeName(p) + ' ' + (p.place ? dong(p.place.jibun || p.place.addr) : '')).trim())}`;
+const naverUrl = p => safeUrl(p.naver) || `https://map.naver.com/p/search/${encodeURIComponent(placeName(p))}`;
 const kakaoUrl = p => safeUrl(p.place?.kakao) || (p.place?.lat ? `https://map.kakao.com/link/map/${encodeURIComponent(placeName(p))},${p.place.lat},${p.place.lng}` : '');
 
 /* ---------- 거리 ---------- */
@@ -186,6 +213,7 @@ function drawEdit() {
   $('#oPlace').innerHTML = pl ? `<span class="otag">📍 ${esc(pl.name)}</span><small class="mute">${esc(pl.addr || '')}</small><button type="button" class="mini" id="oUnplace">빼기</button>` : `<small class="mute">${walk ? '위치를 찾아 고르면 코스 짜기에 쓸 수 있어요' : '목록에서 가게를 고르면 위치가 저장돼요'}</small>`;
   $('#oLinks').innerHTML = `<a class="mini" href="${esc(naverUrl(p))}" target="_blank" rel="noopener">네이버 지도에서 보기 ↗</a>${kakaoUrl(p) ? `<a class="mini" href="${esc(kakaoUrl(p))}" target="_blank" rel="noopener">카카오맵 ↗</a>` : ''}`;
   $('#oLinks').hidden = !(p.title || pl);
+  $('#oNaverHint').hidden = !!p.naver;
 }
 function openEdit(p) {
   edit = p ? JSON.parse(JSON.stringify(p)) : { id: newId(), cat: oFilt !== 'all' ? oFilt : 'food', title: '', memo: '', visited: false, created: Date.now() };
@@ -193,6 +221,30 @@ function openEdit(p) {
   $('#oTitle').value = edit.title; $('#oLoc').value = ''; $('#oMemo').value = edit.memo || ''; $('#oNaver').value = edit.naver || ''; $('#oVisited').checked = !!edit.visited;
   $('#oDel').hidden = !p; drawEdit();
   $('#oDlg').classList.add('on'); setTimeout(() => $('#oTitle').focus(), 50);
+}
+// 네이버 공유 텍스트를 편집 중인 항목에 반영: 이름은 네이버 것으로, 링크 저장, 위치는 카카오에서 맞춤
+async function applyNaver(text) {
+  const n = parseNaver(text); if (!n || !edit) return false;
+  const me = edit;
+  me.naver = n.url; $('#oNaver').value = n.url;
+  if (n.name && (!isWalk(me.cat) || !$('#oTitle').value.trim())) { me.title = n.name; $('#oTitle').value = n.name; }
+  $('#oPlace').innerHTML = '<small class="mute">네이버 공유에서 위치 찾는 중…</small>';
+  try {
+    const x = await matchNaver(n);
+    if (edit !== me) return true;
+    if (x) {
+      me.place = { name: n.name || x.name, addr: x.addr || n.addr, jibun: x.jibun, lat: x.lat, lng: x.lng, kakao: x.kakao, kid: x.kid };
+      const g = x.code || x.kcat ? guessCat(x) : null;
+      if (g && !places.has(me.id) && !me.catTouched) me.cat = g;
+    } else toast('위치를 못 찾았어요. 위치는 직접 찾아 주세요');
+  } catch (e) { toast(e.message); }
+  if (edit === me) drawEdit();
+  return true;
+}
+// 같은 장소 이름이 네이버·카카오에서 다를 때: 네이버 지도 앱 공유 → 짬 나면으로 들어온 경우
+export function openNaverShare(text) {
+  if (!ready || !isNaverShare(text)) return false;
+  openEdit(); applyNaver(text); return true;
 }
 const closeEdit = () => { $('#oDlg').classList.remove('on'); edit = null; };
 function setPlace(x) {
@@ -313,7 +365,14 @@ function bind() {
   });
 
   // 담기·편집 창
-  $('#oCat').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) { edit.cat = b.dataset.v; drawEdit(); } });
+  $('#oCat').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) { edit.cat = b.dataset.v; edit.catTouched = true; drawEdit(); } });
+  // 어느 칸에든 네이버 지도 공유 텍스트를 붙여넣으면 이름·링크·위치를 한 번에 채움
+  for (const id of ['#oTitle', '#oLoc', '#oNaver']) $(id).addEventListener('paste', e => {
+    const t = e.clipboardData?.getData('text') || '';
+    if (isNaverShare(t)) { e.preventDefault(); applyNaver(t); }
+  });
+  // 붙여넣기 이벤트 없이 들어온 경우(자동완성 등): 링크 말고 이름도 같이 있으면 반영
+  $('#oNaver').addEventListener('change', () => { const v = $('#oNaver').value.trim(); if (isNaverShare(v) && v !== v.match(NAVER_RE)[0]) applyNaver(v); });
   $('#oTitle').addEventListener('input', () => { edit.title = $('#oTitle').value; });
   // 가게 종류는 제목칸에서 바로 찾고, 등산·트래킹은 위치칸에서 따로 찾음
   suggest($('#oTitle'), $('#oTitleSug'), setPlace, { near: () => here, when: () => edit && !isWalk(edit.cat) });
@@ -322,7 +381,8 @@ function bind() {
   $('#oForm').addEventListener('submit', e => {
     e.preventDefault();
     const t = $('#oTitle').value.trim(); if (!t) { $('#oTitle').focus(); return; }
-    const nv = $('#oNaver').value.trim();
+    const nv = ($('#oNaver').value.match(NAVER_RE) || [''])[0];
+    delete edit.catTouched;
     const p = { ...edit, title: t.slice(0, 80), memo: $('#oMemo').value.trim(), naver: /^https:\/\/(naver\.me|m?\.?map\.naver\.com|map\.naver\.com|m\.place\.naver\.com|place\.naver\.com)\//.test(nv) ? nv : '', visited: $('#oVisited').checked };
     if (local) p.localOnly = true;
     const isNew = !places.has(p.id); closeEdit(); put(p);

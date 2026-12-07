@@ -1,6 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
 import * as CFG from './config.js';
-import { startOut, showOut } from './out.js'; // 없는 항목이 있어도 앱이 멈추지 않게 통째로 가져옴
+import { startOut, showOut, isNaverShare, openNaverShare } from './out.js'; // 없는 항목이 있어도 앱이 멈추지 않게 통째로 가져옴
 const { SUPABASE_URL, SUPABASE_KEY } = CFG, GAMEPASS_FN = CFG.GAMEPASS_FN || 'gamepass';
 
 const $ = s => document.querySelector(s);
@@ -1321,11 +1321,16 @@ $('#impGo').addEventListener('click', async () => {
   $('#impDlg').classList.remove('on'); toast(`모바일 게임 ${pick.length}개를 담았어요`);
 });
 // 안드로이드 공유로 들어온 목록 (서비스워커가 잠깐 보관해 둠)
+// 공유로 들어온 텍스트: 네이버 지도 장소면 '같이 시간 나면'에 담기, 아니면 폰 게임 가져오기
+function sharedIn(text) {
+  if (isNaverShare(text)) { if (!location.hash.startsWith('#out')) location.hash = '#out'; openNaverShare(text); }
+  else startImport(text);
+}
 async function takeShared() {
   try {
     const c = await caches.open('jjam-share'), r = await c.match('payload'); if (!r) return false;
     const text = await r.text(); await c.delete('payload');
-    history.replaceState(null, '', location.pathname); startImport(text); return true;
+    history.replaceState(null, '', location.pathname); sharedIn(text); return true;
   } catch (e) { return false; }
 }
 
@@ -1355,7 +1360,7 @@ async function start() {
   if (location.hash === '#import') { location.hash = ''; await takeShared(); }
   // 공유 메뉴로 들어온 텍스트 (GET: ./?title=&text=&url=)
   const sp = new URLSearchParams(location.search);
-  if (sp.has('text') || sp.has('title')) { const t = [sp.get('title'), sp.get('text'), sp.get('url')].filter(Boolean).join('\n'); history.replaceState(null, '', location.pathname); if (t) startImport(t); }
+  if (sp.has('text') || sp.has('title')) { const t = [sp.get('title'), sp.get('text'), sp.get('url')].filter(Boolean).join('\n'); history.replaceState(null, '', location.pathname); if (t) { route(); sharedIn(t); } }
   route();
   setTimeout(backfillGenres, 1500);
   if (!settings.tmdb && !settings.rawg) toast('⚙ 설정에서 TMDB·RAWG 키를 넣으면 표지가 자동으로 들어가요', '설정 열기', () => $('#setBtn').click());
