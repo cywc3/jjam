@@ -474,7 +474,7 @@ $('#fStars').addEventListener('click', e => {
 // 왓챠피디아: 백업에 있는 작품은 그 작품 페이지, 없으면 검색 결과
 function watchaUrl(title) {
   const s = seenOf(title);
-  return s?.exact && s.id ? `https://pedia.watcha.com/ko-KR/contents/${encodeURIComponent(s.id)}` : `https://pedia.watcha.com/ko-KR/search?query=${encodeURIComponent(title)}`;
+  return s?.id && (s.exact || s.part) ? `https://pedia.watcha.com/ko-KR/contents/${encodeURIComponent(s.id)}` : `https://pedia.watcha.com/ko-KR/search?query=${encodeURIComponent(title)}`;
 }
 $('#fGenres').addEventListener('click', e => {
   const b = e.target.closest('[data-g]'); if (!b) return; const g = b.dataset.g;
@@ -907,14 +907,14 @@ function buildWIdx() {
   wIdx = { ex: new Map(), base: new Map() };
   for (const [t, y, r, , id] of watcha || []) {
     const n = norm(t); if (!wIdx.ex.has(n)) wIdx.ex.set(n, { r, y, id });
-    const b = baseT(t); if (b && !wIdx.base.has(b)) wIdx.base.set(b, { r, y });
+    const b = baseT(t); if (b && !wIdx.base.has(b)) wIdx.base.set(b, { r, y, id });
   }
 }
 // exact: 같은 작품, 아니면 이전 시즌·같은 시리즈를 본 것
 function seenOf(title) {
   if (watcha?.length && !wIdx) buildWIdx();
   const n = norm(title), mine = [...items.values()].find(i => i.type === 'tv' && i.status === 'done' && norm(i.title) === n);
-  if (mine) return { r: mine.rating || 0, exact: true, mine: true, id: wIdx?.ex.get(n)?.id };
+  if (mine) return { r: mine.rating || 0, exact: true, mine: true, id: wIdx?.ex.get(n)?.id || wIdx?.base.get(baseT(title))?.id };
   if (!watcha?.length) return null; if (!wIdx) buildWIdx();
   const e = wIdx.ex.get(norm(title)); if (e) return { ...e, exact: true };
   const b = wIdx.base.get(baseT(title)); return b ? { ...b, exact: false, part: baseT(title) === norm(title) } : null;
@@ -1027,7 +1027,7 @@ $('#subs').addEventListener('click', e => {
 $('#dOnlyMine').addEventListener('change', e => { dOnlyMine = e.target.checked; renderDiscover(); });
 let dHideSeen = false;
 $('#dHideSeen').addEventListener('change', e => { dHideSeen = e.target.checked; renderDiscover(); });
-function syncWatchaNote() { $('#wNote').textContent = watcha?.length ? `${watcha.length}개 저장됨 · 요즘 뜨는 것에 "봤음"으로 표시해요` : '아직 없어요'; $('#wClear').hidden = !watcha?.length; }
+function syncWatchaNote() { $('#wNote').textContent = watcha?.length ? `${watcha.length}개 저장됨 · 요즘 뜨는 것에 "봤음"으로 표시해요${watcha.some(r => r[4]) ? '' : ' · CSV를 한 번 다시 가져오면 "왓챠피디아에도 남기기"가 작품 페이지로 바로 열려요'}` : '아직 없어요'; $('#wClear').hidden = !watcha?.length; }
 $('#wFile').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   try {
