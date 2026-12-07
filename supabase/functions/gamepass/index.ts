@@ -3,6 +3,7 @@
 //   ?src=netflix         : 넷플릭스 한국 주간 Top 10 (가장 최근 주)
 //   ?src=steam           : 스팀 최다 플레이 · 최고 판매 (한국 스토어 기준)
 //   ?src=play&pkgs=a,b  : 플레이스토어 앱 이름·아이콘·카테고리 (한 번에 60개까지)
+//   ?src=appsearch&q=   : 앱스토어 검색(아이콘·장르) — 모바일 게임 표지 찾기
 //   ?src=kino&ch=<채널>  : 키노라이츠 랭킹 상위 30 (kino=전체, boxoffice, netflix, tving, coupangplay, wavve, disneyplus, watcha)
 // 저장은 하지 않고, 따뜻한 인스턴스에서만 잠깐 메모리 캐시.
 
@@ -127,6 +128,23 @@ async function play(pkgs: string[]) {
   return { apps };
 }
 
+/* 앱스토어 공식 검색 API (iTunes Search) — 모바일 게임 이름으로 아이콘·장르 찾기 */
+async function appSearch(q: string) {
+  q = (q || '').trim().slice(0, 80);
+  if (!q) return { results: [] };
+  return cached('as:' + q, 24 * 3600e3, async () => {
+    const r = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=kr&entity=software&lang=ko_kr&limit=15`);
+    if (!r.ok) throw new Error('appstore ' + r.status);
+    const j = await r.json();
+    const list = (j.results || []).map((x: Record<string, unknown>) => ({
+      name: x.trackName, icon: x.artworkUrl512 || x.artworkUrl100, genres: x.genres || [], primary: x.primaryGenreName, seller: x.sellerName,
+    }));
+    // 게임을 앞으로
+    list.sort((a: { genres: string[] }, b: { genres: string[] }) => Number(b.genres.includes('게임') || b.genres.includes('Games')) - Number(a.genres.includes('게임') || a.genres.includes('Games')));
+    return { results: list.slice(0, 10) };
+  });
+}
+
 /* 스팀 */
 async function steamName(appid: number) {
   try {
@@ -156,6 +174,7 @@ Deno.serve(async (req) => {
     if (src === 'netflix') return json(await netflix(), 200, 43200);
     if (src === 'steam') return json(await steam());
     if (src === 'play') return json(await play((u.searchParams.get('pkgs') || '').split(',')), 200, 86400);
+    if (src === 'appsearch') return json(await appSearch(u.searchParams.get('q') || ''), 200, 86400);
     if (src === 'kino') return json(await kino(u.searchParams.get('ch') || 'kino'));
     return json(await gamepass());
   } catch (e) {

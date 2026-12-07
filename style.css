@@ -239,3 +239,5 @@ details.done summary{cursor:pointer;font-weight:700;min-height:44px;display:flex
 .irow small{color:var(--mute);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .irow.had{opacity:.5}
 .btn[disabled]{opacity:.5;cursor:default}
+.iname{font:inherit;font-weight:700;border:1.5px solid var(--line);border-radius:8px;padding:4px 8px;background:var(--bg);min-height:34px;width:100%}
+.pgrid button.sq img{aspect-ratio:1/1;border-radius:18px}

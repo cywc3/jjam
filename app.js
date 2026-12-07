@@ -5,7 +5,7 @@ const { SUPABASE_URL, SUPABASE_KEY } = CFG, GAMEPASS_FN = CFG.GAMEPASS_FN || 'ga
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const safeUrl = u => /^https:\/\/[^\s'"()<>\\]+$/.test(u || '') ? u : '';
-const SH = { tv: ['#ff5a3c', '#e8433a', '#ff7a45'], game: ['#4a5cff', '#5b3df5', '#2f7bff'], act: ['#13a06f', '#0e8f7a', '#3a9d4a'] };
+const SH = { tv: ['#ff5a3c', '#e8433a', '#ff7a45'], game: ['#4a5cff', '#5b3df5', '#2f7bff'], mobile: ['#a03df5', '#8b2fd6', '#c04bd8'], act: ['#13a06f', '#0e8f7a', '#3a9d4a'] };
 const TN = { tv: 'TV', game: '게임', act: '활동' }, TT = { 1: '30분', 2: '2시간', 3: '하루' }, EN = { 1: '가볍게', 2: '보통', 3: '빡세게' };
 const NEXT = { want: 'doing', doing: 'done', done: 'want' }, SL = { want: '하고 싶음', doing: '하는 중', done: '다 했음' };
 // 종류·장르 (뽑기 기준)
@@ -38,15 +38,16 @@ const hash = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0))
 const newId = () => 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 /* ---------- render ---------- */
+const vis = it => kindOf(it) === 'mobile' ? 'mobile' : it.type; // 색·아이콘 구분용
 function poster(it, extra = '') {
-  const c = SH[it.type] || SH.tv, u = safeUrl(it.img);
+  const c = SH[vis(it)] || SH.tv, u = safeUrl(it.img);
   const bg = u ? `background-image:url('${u}')` : `background:linear-gradient(150deg,${c[hash(it.id) % 3]},${c[(hash(it.id) + 1) % 3]})`;
   const dd = daysTo(it.due); let due = '';
   if (dd !== null && it.status !== 'done') due = dd < 0 ? '<span class="tag due">기한 지남</span>' : dd <= 30 ? `<span class="tag due">${dd === 0 ? '오늘까지' : 'D-' + dd}</span>` : '';
   const pl = it.pkg && /^[\w.]+$/.test(it.pkg) && isAndroid ? `<button class="plus" data-launch="${esc(it.pkg)}" aria-label="${esc(it.title)} 실행">▶ 실행</button>`
     : it.status === 'doing' && it.type === 'tv' ? `<button class="plus" data-plus="${esc(it.id)}" aria-label="${esc(it.title)} 다음 화 봤음">+1화</button>` : '';
   return `<div class="poster ${u ? 'img' : ''} ${extra}" role="button" tabindex="0" data-id="${esc(it.id)}" aria-label="${esc(it.title)}, ${SL[it.status]}. 탭하면 ${SL[NEXT[it.status]]}로" style="${bg}">
-    <svg class="gl" aria-hidden="true"><use href="#g-${esc(it.type)}"/></svg>
+    <svg class="gl" aria-hidden="true"><use href="#g-${esc(vis(it))}"/></svg>
     <div class="tags"><span class="tag">${KIND[kindOf(it)]}</span>${due}${(it.genres || []).filter(g => g !== KIND[kindOf(it)]).slice(0, 2).map(g => `<span class="tag">${esc(g)}</span>`).join('')}</div>
     <div style="${pl ? 'padding-right:64px' : ''}"><div class="ptitle">${esc(it.title)}</div>${it.prog && it.status === 'doing' ? `<span class="pprog">▶ ${esc(it.prog)}</span>` : ''}${it.why ? `<div class="pwhy">${esc(it.why)}</div>` : ''}</div>${pl}
   </div>`;
@@ -79,12 +80,12 @@ function renderShelf() {
   $('#doingSec').hidden = !d.length; $('#shelf').innerHTML = d.map(i => `<div>${poster(i)}</div>`).join('');
 }
 function renderWall() {
-  const w = live().filter(i => i.status === 'want' && (filt === 'all' || i.type === filt) && (!q || norm(i.title + ' ' + (i.why || '')).includes(norm(q)) || norm(i.title).includes(norm(q).slice(0, Math.max(2, norm(q).length - 1)))));
+  const w = live().filter(i => i.status === 'want' && (filt === 'all' || kindOf(i) === filt) && (!q || norm(i.title + ' ' + (i.why || '')).includes(norm(q)) || norm(i.title).includes(norm(q).slice(0, Math.max(2, norm(q).length - 1)))));
   w.sort((a, b) => urgency(a) - urgency(b) || (b.created || 0) - (a.created || 0));
   $('#wall').innerHTML = w.length ? w.map(i => poster(i)).join('') : `<p class="mute">${items.size ? '여기엔 아직 없어요.' : '비어 있어요. 위에서 제목만 적어 넣어 보세요.'}</p>`;
   const done = [...items.values()].filter(i => i.status === 'done').sort((a, b) => (b.upd || 0) - (a.upd || 0));
   $('#doneSum').textContent = `다 한 것 ${done.length}개`;
-  $('#doneList').innerHTML = done.map(i => `<li><button data-edit="${esc(i.id)}"><span class="dot" style="background:${SH[i.type]?.[0] || '#999'}"></span>${esc(i.title)}<span class="mute" style="margin-inline-start:auto;font-size:13px">${TN[i.type] || ''}</span></button></li>`).join('');
+  $('#doneList').innerHTML = done.map(i => `<li><button data-edit="${esc(i.id)}"><span class="dot" style="background:${SH[vis(i)]?.[0] || '#999'}"></span>${esc(i.title)}<span class="mute" style="margin-inline-start:auto;font-size:13px">${KIND[kindOf(i)] || ''}</span></button></li>`).join('');
 }
 function render() { renderRecs(); renderShelf(); renderWall(); if (editId) syncPrev(); }
 const status = t => { $('#status').textContent = t; };
@@ -227,7 +228,16 @@ async function searchPhotos(query) {
     .filter(p => p.imageinfo?.[0]?.thumburl && /jpeg|png|webp/.test(p.imageinfo[0].mime))
     .slice(0, 12).map(p => ({ img: p.imageinfo[0].thumburl, thumb: p.imageinfo[0].thumburl, wide: true, name: p.title.replace(/^File:|\.\w+$/g, ''), sub: 'Wikimedia', meta: {} }));
 }
-const SEARCH = { tv: searchTV, game: searchRAWG, act: searchPhotos };
+const AS_G = { '액션': '액션', '어드벤처': '어드벤처', '롤플레잉': 'RPG', '전략': '전략', '시뮬레이션': '시뮬레이션', '퍼즐': '퍼즐', '레이싱': '레이싱', '스포츠': '스포츠', '캐주얼': '캐주얼', '아케이드': '아케이드', '보드': '보드', '카드': '카드', '카지노': '카지노', '음악': '음악', '단어': '단어', '퀴즈': '퀴즈', '트리비아': '퀴즈', '패밀리': '가족' };
+// 모바일 게임: 앱스토어 공식 검색 (플레이스토어 검색은 robots.txt로 막혀 있음)
+async function searchApps(query) {
+  const d = await fnCallRaw('appsearch&q=' + encodeURIComponent(query));
+  return (d.results || []).filter(x => safeUrl(x.icon)).map(x => ({
+    img: x.icon, thumb: x.icon, name: x.name, sub: [x.genres?.includes('게임') ? (x.genres.find(g => AS_G[g]) || '게임') : x.primary, x.seller].filter(Boolean).join(' · '),
+    meta: { type: 'game', sub: 'mobile', genres: [...new Set((x.genres || []).map(g => AS_G[g]).filter(Boolean))].slice(0, 3), setTitle: true }
+  }));
+}
+const SEARCH = { tv: searchTV, game: searchRAWG, mobile: searchApps, act: searchPhotos };
 
 let lastResults = [];
 async function runPicker() {
@@ -235,7 +245,7 @@ async function runPicker() {
   const g = $('#pgrid'); g.innerHTML = '<p class="msg">찾는 중…</p>';
   try {
     lastResults = await SEARCH[pSrc](query);
-    g.innerHTML = lastResults.length ? lastResults.map((x, i) => `<button type="button" class="${x.wide ? 'wide' : ''}" data-pick="${i}"><img src="${esc(safeUrl(x.thumb))}" alt="" loading="lazy"><small>${esc(x.name)}${x.sub ? ' · ' + esc(x.sub) : ''}</small></button>`).join('')
+    g.innerHTML = lastResults.length ? lastResults.map((x, i) => `<button type="button" class="${x.wide ? 'wide' : pSrc === 'mobile' ? 'sq' : ''}" data-pick="${i}"><img src="${esc(safeUrl(x.thumb))}" alt="" loading="lazy"><small>${esc(x.name)}${x.sub ? ' · ' + esc(x.sub) : ''}</small></button>`).join('')
       : '<p class="msg">결과가 없어요. 검색어를 바꿔 보세요 (영문 제목도 잘 돼요).</p>';
   } catch (e) { g.innerHTML = `<p class="msg">${esc(e.message)}</p>`; }
 }
@@ -250,16 +260,17 @@ async function applyPick(id, x) {
     if (m.type || m.time || m.energy) ch.metaAuto = true;
   }
   if (m.genres?.length && it.genresAuto !== false) ch.genres = m.genres;
+  if (m.setTitle && x.name && x.name !== it.title) { ch.title = x.name; const before = { ...it }; setTimeout(() => toast(`"${x.name}"(으)로 이름도 바꿨어요`, '되돌리기', () => put(before)), 50); }
   await patch(id, ch);
-  if (editId === id) fillForm(items.get(id), true);
+  if (editId === id) { fillForm(items.get(id), true); if (ch.title) $('#fTitle').value = ch.title; }
 }
 async function autoFill(id) {
   const it = items.get(id); if (!it || !settings.auto) return;
-  const fn = SEARCH[it.type]; if (it.type === 'act') return;
+  const fn = SEARCH[kindOf(it) === 'mobile' ? 'mobile' : it.type]; if (it.type === 'act') return;
   try {
     const r = await fn(it.title), x = r[0]; if (!x) return toast(`"${it.title.slice(0, 16)}"에 맞는 작품을 못 찾았어요`, '직접 찾기', () => openEdit(id, true));
     const before = { ...items.get(id) };
-    await applyPick(id, x);
+    await applyPick(id, { ...x, meta: { ...x.meta, setTitle: false } });
     // 제목이 충분히 비슷하면 정확한 제목으로 고침 (띄어쓰기·오타 보정)
     if (norm(x.name) !== norm(it.title) || x.name !== it.title) {
       if (similar(x.name, it.title) >= 0.5) { await patch(id, { title: x.name, ref: x.ref }); return toast(`"${x.name}"(으)로 맞췄어요`, '되돌리기', () => put(before)); }
@@ -301,7 +312,7 @@ async function addFromSug(x) {
   if (!x) return; closeSug(); sugSeq++; $('#addInput').value = '';
   if (inMine(x.name)) return toast(`"${x.name}"은(는) 이미 목록에 있어요`);
   const m = x.meta || {};
-  const it = { id: newId(), title: x.name, type: m.type || addType, sub: m.sub, genres: m.genres || [], time: m.time || 2, energy: m.energy || 2, status: 'want', why: m.why || '', whyAuto: true, metaAuto: true, prog: '', due: '', img: x.img, ref: x.ref, created: Date.now() };
+  const it = { id: newId(), title: x.name, type: m.type || (addType === 'mobile' ? 'game' : addType), sub: m.sub || (addType === 'mobile' ? 'mobile' : undefined), genres: m.genres || [], time: m.time || 2, energy: m.energy || 2, status: 'want', why: m.why || '', whyAuto: true, metaAuto: true, prog: '', due: '', img: x.img, ref: x.ref, created: Date.now() };
   await put(it); toast(`"${x.name.slice(0, 20)}" 담았어요`, '자세히', () => openEdit(it.id));
 }
 
@@ -387,7 +398,7 @@ $('#search').addEventListener('input', e => { q = e.target.value.trim().toLowerC
 $('#addType').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; addType = b.dataset.t; seg($('#addType'), addType, 'data-t'); });
 $('#addForm').addEventListener('submit', async e => {
   e.preventDefault(); const t = $('#addInput').value.trim(); if (!t) return; closeSug(); sugSeq++;
-  const it = { id: newId(), title: t.slice(0, 80), type: addType, time: 2, energy: 2, status: 'want', why: '', prog: '', due: '', img: '', created: Date.now() };
+  const it = { id: newId(), title: t.slice(0, 80), type: addType === 'mobile' ? 'game' : addType, sub: addType === 'mobile' ? 'mobile' : undefined, time: 2, energy: 2, status: 'want', why: '', prog: '', due: '', img: '', created: Date.now() };
   $('#addInput').value = ''; await put(it);
   if (settings.auto && addType !== 'act') autoFill(it.id); else toast(`"${t.slice(0, 20)}" 담았어요`, '자세히', () => openEdit(it.id));
 });
@@ -435,7 +446,7 @@ function fillForm(it, metaOnly) {
 function openEdit(id, focusPicker) {
   const it = items.get(id); if (!it) return; editId = id;
   fillForm(it);
-  $('#pq').value = it.title; pSrc = it.type; seg($('#pSrc'), pSrc, 'data-s'); $('#pgrid').innerHTML = ''; lastResults = [];
+  pSrc = kindOf(it) === 'mobile' ? 'mobile' : it.type; $('#pq').value = pSrc === 'mobile' && it.pkg ? cleanName(it.title, it.pkg) : it.title; seg($('#pSrc'), pSrc, 'data-s'); $('#pgrid').innerHTML = ''; lastResults = [];
   syncPrev(); $('#delBtn').textContent = '삭제'; $('#delBtn').dataset.sure = '';
   $('#dlg').classList.add('on');
   if (focusPicker) runPicker(); else setTimeout(() => $('#fTitle').focus(), 30);
@@ -887,6 +898,23 @@ window.addEventListener('hashchange', route);
 const PKG = /[A-Za-z][\w]*(?:\.[A-Za-z_][\w]*)+/;
 const PKG_FULL = new RegExp('^' + PKG.source + '$');
 const SYS = /^(android|com\.android\.|com\.google\.android\.(?!play\.games)|com\.samsung\.|com\.sec\.|com\.qualcomm\.|com\.qti\.|com\.lge\.|com\.miui\.|com\.xiaomi\.|com\.facebook\.(?:services|appmanager|system))/;
+// 패키지 이름으로 사람이 읽을 이름 만들기 (예: com.proximabeta.nikke → Nikke)
+function pkgName(pkg) {
+  const segs = pkg.split('.').filter(x => !/^(com|net|org|io|co|kr|jp|cn|tw|us|en|ko|sea|asia|android|game|games|mobile|global|gp|google|play|app|apps|official|free|full|paid)$/i.test(x));
+  const t = segs.pop() || pkg.split('.').pop();
+  return t.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+}
+// 공유 텍스트에 섞인 출처·버전·날짜·용량 같은 군더더기를 빼고 앱 이름만 남김
+function cleanName(n, pkg) {
+  n = (n || '').replace(pkg, ' ').replace(/https?:\S+/g, ' ')
+    .replace(/\b(Google Play( Store)?|Play Store|F-?Droid|Aurora( Store)?|Obtainium|Galaxy Store|APK(Pure|Mirror)?|sideload(ed)?|installed|install(ed)?\s*from|source|version|updated|update)\b/gi, ' ')
+    .replace(/(버전|설치(일|됨)?|출처|업데이트|크기)\s*[:：]?/g, ' ')
+    .replace(/\d{4}[-./]\d{1,2}[-./]\d{1,2}([ T]\d{1,2}:\d{2}(:\d{2})?)?/g, ' ')
+    .replace(/\b\d+(\.\d+)?\s*(MB|KB|GB|B)\b/gi, ' ').replace(/\bv?\d+(\.\d+){1,}\S*/g, ' ')
+    .replace(/[|•·,;()\[\]{}"'`*#>—–]+/g, ' ').replace(/\s+-\s+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!n || n.length > 40 || !/[A-Za-z가-힣ぁ-んァ-ン一-龥]/.test(n) || /\w\.\w+\.\w/.test(n)) return pkgName(pkg);
+  return n.replace(/[:：\-]+$/, '').trim();
+}
 // AppShelf/AppList 등 어떤 형식이든 (JSON·CSV·마크다운·텍스트) 패키지 이름과 앱 이름을 뽑음
 function parseAppList(text) {
   const out = new Map();
@@ -896,20 +924,27 @@ function parseAppList(text) {
       if (Array.isArray(o)) return o.forEach(walk);
       if (!o || typeof o !== 'object') return;
       const pk = ['packageName', 'package', 'pkg', 'packageId', 'id', 'appId'].map(k => o[k]).find(v => typeof v === 'string' && PKG_FULL.test(v));
-      if (pk) add(pk, ['name', 'label', 'appName', 'title', 'appLabel'].map(k => o[k]).find(v => typeof v === 'string') || '');
+      if (pk) { const nm = ['name', 'label', 'appName', 'title', 'appLabel'].map(k => o[k]).find(v => typeof v === 'string') || ''; add(pk, nm.trim() && nm.length <= 40 ? nm.trim() : pkgName(pk)); }
       Object.values(o).forEach(v => typeof v === 'object' && walk(v));
     };
     walk(JSON.parse(text)); if (out.size) return out;
   } catch (e) { }
+  let prev = '';
   for (const line of text.split(/\r?\n/)) {
+    if (!line.trim()) { prev = ''; continue; }
     const cells = line.split(/[,;\t|]/).map(c => c.trim().replace(/^"|"$/g, ''));
     let pkg = cells.find(c => PKG_FULL.test(c)), name = '';
     if (pkg) name = cells.find(c => c && c !== pkg && /[A-Za-z가-힣]/.test(c) && !/^v?\d[\d.]*/.test(c) && !PKG_FULL.test(c) && c.length < 60) || '';
     else {
-      const m = line.match(new RegExp('[(\\[]?(' + PKG.source + ')[)\\]]?')); if (!m || /https?:|\.(com|net|org|kr)\/|@/.test(line)) continue;
-      pkg = m[1]; name = line.replace(m[0], ' ').replace(/\bv?\d+(\.\d+)+\b/g, ' ').replace(/[()\[\]\-–—:*#>]+/g, ' ').replace(/\s+/g, ' ').trim();
+      const m = line.match(new RegExp('[(\\[]?(' + PKG.source + ')[)\\]]?')); if (!m || /https?:|\.(com|net|org|kr)\/|@/.test(line)) { if (!prev && /[A-Za-z가-힣]/.test(line)) prev = line.trim(); continue; }
+      pkg = m[1]; name = line.replace(m[0], ' ').replace(/^\s*[-*]\s+/, '').trim();
     }
-    add(pkg, name.replace(/^[-*\s]+/, ''));
+    name = cleanName(name.replace(/^[-*\s]+/, ''), pkg);
+    // "앱 이름 줄 / 패키지 줄"처럼 나뉜 형식이면 바로 위 줄을 이름으로
+    if (name === pkgName(pkg) && prev && !PKG.test(prev)) { const pn = cleanName(prev, pkg); if (pn !== pkgName(pkg)) name = pn; }
+    add(pkg, name);
+    prev = '';
+    continue;
   }
   return out;
 }
@@ -947,7 +982,7 @@ function renderImport() {
   const rows = imp.rows.filter(r => !imp.gamesOnly || r.game || !r.known || r.pick);
   $('#impList').innerHTML = rows.map(r => `<label class="irow ${r.had ? 'had' : ''}"><input type="checkbox" data-ipkg="${esc(r.pkg)}" ${r.pick ? 'checked' : ''} ${r.had ? 'disabled' : ''}>
     ${r.icon ? `<img src="${esc(r.icon)}" alt="">` : '<span class="noicon"></span>'}
-    <span class="it"><b>${esc(r.name)}</b><small>${r.had ? '이미 담음' : r.game ? (PLAY_G[r.cat] || '게임') : r.known ? '게임 아님' : '플레이스토어에 없음'} · ${esc(r.pkg)}</small></span></label>`).join('');
+    <span class="it">${r.known ? `<b>${esc(r.name)}</b>` : `<input class="iname" data-iname="${esc(r.pkg)}" value="${esc(r.name)}" aria-label="이름">`}<small>${r.had ? '이미 담음' : r.game ? (PLAY_G[r.cat] || '게임') : r.known ? '게임 아님' : '플레이스토어에 없음'} · ${esc(r.pkg)}</small></span></label>`).join('');
   const n = imp.rows.filter(r => r.pick).length;
   $('#impGo').textContent = n ? `선택한 ${n}개 담기` : '담을 게임을 골라 주세요'; $('#impGo').disabled = !n;
   $('#impGone').hidden = !imp.gone?.length;
@@ -963,7 +998,8 @@ $('#impDlg').addEventListener('click', e => { if (e.target.id === 'impDlg') $('#
 $('#impParse').addEventListener('click', () => startImport($('#impText').value));
 $('#impFile').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (f) startImport(await f.text()); });
 $('#impOnly').addEventListener('change', e => { if (imp) { imp.gamesOnly = e.target.checked; renderImport(); } });
-$('#impList').addEventListener('change', e => { const c = e.target.closest('[data-ipkg]'); if (!c || !imp) return; const r = imp.rows.find(x => x.pkg === c.dataset.ipkg); if (r) { r.pick = c.checked; renderImport(); } });
+$('#impList').addEventListener('input', e => { const n = e.target.closest('[data-iname]'); if (!n || !imp) return; const r = imp.rows.find(x => x.pkg === n.dataset.iname); if (r) r.name = n.value; });
+$('#impList').addEventListener('change', e => { const c = e.target.closest('[data-ipkg]'); if (!c || !imp || c.matches('[data-iname]')) return; const r = imp.rows.find(x => x.pkg === c.dataset.ipkg); if (r) { r.pick = c.checked; renderImport(); } });
 $('#impGone').addEventListener('click', async e => { if (e.target.id !== 'impDone' || !imp) return; for (const i of imp.gone) await patch(i.id, { status: 'done' }); toast(`${imp.gone.length}개를 다 했음으로 옮겼어요`); imp.gone = []; renderImport(); });
 $('#impGo').addEventListener('click', async () => {
   if (!imp) return; const pick = imp.rows.filter(r => r.pick && !r.had); let k = 0;

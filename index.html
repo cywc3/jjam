@@ -16,6 +16,7 @@
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="g-tv" viewBox="0 0 100 100"><path d="M34 12 50 26 66 12" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><rect x="8" y="26" width="84" height="58" rx="12" fill="currentColor"/><rect x="16" y="34" width="56" height="42" rx="6" fill="#000" opacity=".18"/><circle cx="82" cy="44" r="4" fill="#000" opacity=".2"/><circle cx="82" cy="60" r="4" fill="#000" opacity=".2"/></symbol>
   <symbol id="g-game" viewBox="0 0 100 100"><path d="M26 30h48c14 0 22 10 24 26l2 14c1 10-10 16-18 8l-10-10H28L18 78c-8 8-19 2-18-8l2-14c2-16 10-26 24-26z" fill="currentColor"/><path d="M22 50h16M30 42v16" stroke="#000" stroke-opacity=".22" stroke-width="5" stroke-linecap="round"/><circle cx="68" cy="46" r="5" fill="#000" opacity=".22"/><circle cx="78" cy="56" r="5" fill="#000" opacity=".22"/></symbol>
+  <symbol id="g-mobile" viewBox="0 0 100 100"><rect x="28" y="6" width="44" height="88" rx="9" fill="currentColor"/><rect x="34" y="16" width="32" height="62" rx="3" fill="#000" opacity=".18"/><path d="M44 42h12M50 36v12" stroke="#fff" stroke-opacity=".6" stroke-width="4" stroke-linecap="round"/><circle cx="50" cy="86" r="3" fill="#000" opacity=".2"/></symbol>
   <symbol id="g-act" viewBox="0 0 100 100"><circle cx="74" cy="24" r="11" fill="currentColor"/><path d="M2 88 36 34l18 28 12-16 32 42z" fill="currentColor"/><path d="M36 34l7 11-7 5-6-4z" fill="#000" opacity=".15"/></symbol>
 </svg>
 
@@ -47,7 +48,7 @@
     <input id="addInput" placeholder="보고 싶은 거, 하고 싶은 거 — 제목만 쓰고 Enter" aria-label="빠른 추가" role="combobox" aria-controls="suggest" aria-autocomplete="list">
     <div class="suggest" id="suggest" role="listbox" hidden></div>
     <div class="seg" id="addType" role="group" aria-label="종류">
-      <button type="button" data-t="tv" aria-pressed="true">TV</button><button type="button" data-t="game" aria-pressed="false">게임</button><button type="button" data-t="act" aria-pressed="false">활동</button>
+      <button type="button" data-t="tv" aria-pressed="true">TV</button><button type="button" data-t="game" aria-pressed="false">게임</button><button type="button" data-t="mobile" aria-pressed="false">모바일</button><button type="button" data-t="act" aria-pressed="false">활동</button>
     </div>
   </form>
   <button class="iconbtn" id="setBtn" aria-label="설정">⚙</button>
@@ -82,7 +83,7 @@
   <div class="wrap">
     <div class="head"><h2 id="h-wall">보고 싶고 하고 싶은 것</h2>
       <div class="filters" id="filters">
-        <button class="chip" data-f="all" aria-pressed="true">전체</button><button class="chip" data-f="tv" aria-pressed="false">TV</button><button class="chip" data-f="game" aria-pressed="false">게임</button><button class="chip" data-f="act" aria-pressed="false">활동</button>
+        <button class="chip" data-f="all" aria-pressed="true">전체</button><button class="chip" data-f="drama" aria-pressed="false">드라마</button><button class="chip" data-f="movie" aria-pressed="false">영화</button><button class="chip" data-f="game" aria-pressed="false">게임</button><button class="chip" data-f="mobile" aria-pressed="false">모바일 게임</button><button class="chip" data-f="act" aria-pressed="false">활동</button>
         <input class="search" id="search" type="search" placeholder="찾기" aria-label="찾기">
       </div>
     </div>
@@ -121,7 +122,7 @@
       <div class="imgbox"><div class="prev" id="fPrev"></div>
         <div class="imgacts">
           <div class="srch"><input id="pq" aria-label="표지 검색어"><button type="button" class="btn" id="pGo">찾기</button></div>
-          <div class="segs" id="pSrc"><button type="button" class="chip" data-s="tv">TV·영화</button><button type="button" class="chip" data-s="game">게임</button><button type="button" class="chip" data-s="act">사진</button></div>
+          <div class="segs" id="pSrc"><button type="button" class="chip" data-s="tv">TV·영화</button><button type="button" class="chip" data-s="game">게임</button><button type="button" class="chip" data-s="mobile">모바일</button><button type="button" class="chip" data-s="act">사진</button></div>
         </div>
       </div>
       <div class="pgrid" id="pgrid"></div>
