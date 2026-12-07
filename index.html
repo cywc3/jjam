@@ -87,8 +87,9 @@
         <input class="search" id="search" type="search" placeholder="찾기" aria-label="찾기">
       </div>
     </div>
-    <p class="hint mute">탭하면 하고 싶음 → 하는 중 → 다 했음 · 길게 누르면(PC는 우클릭) 편집 · 카드에 이미지를 끌어다 놓으면 표지로</p>
+    <p class="hint mute">탭하면 하고 싶음 → 하는 중 → 다 했음 · 길게 누르면(PC는 우클릭) 편집 (여기서 "하다 말았음"도 고를 수 있어요) · 카드에 이미지를 끌어다 놓으면 표지로</p>
     <div class="wall" id="wall"></div>
+    <details class="done" id="pausedBox" hidden><summary id="pausedSum">하다 만 것</summary><ul class="doneList" id="pausedList"></ul></details>
     <details class="done" id="doneBox"><summary id="doneSum">다 한 것</summary><ul class="doneList" id="doneList"></ul></details>
     <p class="status mute" id="status"></p>
     <p class="credit mute">표지·작품 정보: <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDB</a> · 랭킹: <a href="https://kinolights.com/ranking" target="_blank" rel="noopener">키노라이츠</a> · <a href="https://rawg.io/" target="_blank" rel="noopener">RAWG</a> · <a href="https://commons.wikimedia.org/" target="_blank" rel="noopener">Wikimedia Commons</a>. 이 앱은 TMDB의 승인·인증을 받지 않았습니다.</p>
@@ -105,7 +106,7 @@
       <div class="subsnote" id="subsNote" hidden></div>
       <div class="dtabs" id="dTabs" role="tablist" aria-label="추천 카테고리"></div>
       <div class="dfilters">
-        <label class="check"><input type="checkbox" id="dOnlyMine"> 내 구독에서 볼 수 있는 것만</label>
+        <label class="check"><input type="checkbox" id="dOnlyMine"> 내 구독에서 볼 수 있는 것만</label><label class="check"><input type="checkbox" id="dHideSeen"> 본 작품 숨기기</label>
       </div>
     </div>
   </section>
@@ -135,7 +136,7 @@
     <div class="fld"><span>종류</span><div class="segs" data-k="kind"><button type="button" class="chip" data-v="drama">드라마</button><button type="button" class="chip" data-v="movie">영화</button><button type="button" class="chip" data-v="game">게임</button><button type="button" class="chip" data-v="mobile">모바일 게임</button><button type="button" class="chip" data-v="act">활동</button></div></div>
     <div class="fld"><span>장르 <small class="mute">여러 개 골라도 돼요</small></span><div class="segs" id="fGenres"></div></div>
     
-    <div class="fld"><span>상태</span><div class="segs" data-k="status"><button type="button" class="chip" data-v="want">하고 싶음</button><button type="button" class="chip" data-v="doing">하는 중</button><button type="button" class="chip" data-v="done">다 했음</button></div></div>
+    <div class="fld"><span>상태</span><div class="segs" data-k="status"><button type="button" class="chip" data-v="want">하고 싶음</button><button type="button" class="chip" data-v="doing">하는 중</button><button type="button" class="chip" data-v="done">다 했음</button><button type="button" class="chip" data-v="paused">하다 말았음</button></div></div>
     <label class="fld"><span>왜 보고 싶었더라?</span><textarea id="fWhy" placeholder="누가 추천했는지, 뭐에 끌렸는지"></textarea></label>
     <div class="row2">
       <label class="fld"><span>어디까지 했나</span><input id="fProg" placeholder="예: 8화, 2막 보스 앞"></label>
@@ -154,6 +155,7 @@
     <label class="fld"><span>RAWG API 키 <small class="mute">게임 표지</small></span><input id="sRawg" placeholder="32자리 키"></label>
     <label class="check"><input type="checkbox" id="sAuto"> 새로 담을 때 표지·정보 자동으로 채우기</label>
     <div class="fld"><span>폰 게임</span><div class="segs"><button type="button" class="chip" id="impBtn">폰 게임 가져오기</button><button type="button" class="chip" id="shelfBtn2">AppShelf 열기</button></div></div>
+    <div class="fld"><span>왓챠피디아 평가 <small class="mute">목록엔 안 넣고 "봤음" 표시용</small></span><div class="segs"><label class="chip">CSV 가져오기<input type="file" accept=".csv,text/csv" id="wFile" hidden></label><button type="button" class="chip" id="wClear" hidden>지우기</button></div><small class="mute" id="wNote"></small></div>
     <div class="fld"><span>백업</span><div class="segs"><button type="button" class="chip" id="expBtn">JSON 내보내기</button><label class="chip">JSON 가져오기<input type="file" accept="application/json,.json" id="impFile" hidden></label></div></div>
     <p class="mute small" id="who"></p>
     <div class="acts"><button type="button" class="btn del" id="logoutBtn">로그아웃</button><span class="r"><button type="button" class="btn" id="setClose">닫기</button><button class="btn pri">저장</button></span></div>

@@ -242,3 +242,4 @@ details.done summary{cursor:pointer;font-weight:700;min-height:44px;display:flex
 .iname{font:inherit;font-weight:700;border:1.5px solid var(--line);border-radius:8px;padding:4px 8px;background:var(--bg);min-height:34px;width:100%}
 .pgrid button.sq img{aspect-ratio:1/1;border-radius:18px}
 #shelfBtn[hidden]{display:none}#shelfBtn{cursor:pointer;text-decoration:none}
+.dseen{position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.72);color:#fff;font-size:12px;font-weight:700;padding:3px 8px;border-radius:999px}.dcard.seen .dimg{opacity:.6}

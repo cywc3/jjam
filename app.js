@@ -7,7 +7,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const safeUrl = u => /^https:\/\/[^\s'"()<>\\]+$/.test(u || '') ? u : '';
 const SH = { tv: ['#ff5a3c', '#e8433a', '#ff7a45'], game: ['#4a5cff', '#5b3df5', '#2f7bff'], mobile: ['#a03df5', '#8b2fd6', '#c04bd8'], act: ['#13a06f', '#0e8f7a', '#3a9d4a'] };
 const TN = { tv: 'TV', game: '게임', act: '활동' }, TT = { 1: '30분', 2: '2시간', 3: '하루' }, EN = { 1: '가볍게', 2: '보통', 3: '빡세게' };
-const NEXT = { want: 'doing', doing: 'done', done: 'want' }, SL = { want: '하고 싶음', doing: '하는 중', done: '다 했음' };
+const NEXT = { want: 'doing', doing: 'done', done: 'want', paused: 'doing' }, SL = { want: '하고 싶음', doing: '하는 중', done: '다 했음', paused: '하다 말았음' };
 // 종류·장르 (뽑기 기준)
 const KIND = { drama: '드라마', movie: '영화', game: '게임', mobile: '모바일 게임', act: '활동' };
 const kindOf = it => it.type === 'game' ? (it.sub === 'mobile' ? 'mobile' : 'game') : it.type === 'act' ? 'act' : (it.sub || (it.ref?.type === 'movie' ? 'movie' : 'drama'));
@@ -46,7 +46,8 @@ function poster(it, extra = '') {
   const c = SH[vis(it)] || SH.tv, u = safeUrl(it.img);
   const bg = u ? `background-image:url('${u}')` : `background:linear-gradient(150deg,${c[hash(it.id) % 3]},${c[(hash(it.id) + 1) % 3]})`;
   const dd = daysTo(it.due); let due = '';
-  if (dd !== null && it.status !== 'done') due = dd < 0 ? '<span class="tag due">기한 지남</span>' : dd <= 30 ? `<span class="tag due">${dd === 0 ? '오늘까지' : 'D-' + dd}</span>` : '';
+  if (it.status === 'paused') due = '<span class="tag">하다 말았음</span>';
+  else if (dd !== null && it.status !== 'done') due = dd < 0 ? '<span class="tag due">기한 지남</span>' : dd <= 30 ? `<span class="tag due">${dd === 0 ? '오늘까지' : 'D-' + dd}</span>` : '';
   const pl = it.pkg && /^[\w.]+$/.test(it.pkg) && isAndroid ? `<button class="plus" data-launch="${esc(it.pkg)}" aria-label="${esc(it.title)} 실행">▶ 실행</button>`
     : it.status === 'doing' && it.type === 'tv' ? `<button class="plus" data-plus="${esc(it.id)}" aria-label="${esc(it.title)} 다음 화 봤음">+1화</button>` : '';
   return `<div class="poster ${u ? 'img' : ''} ${extra}" role="button" tabindex="0" data-id="${esc(it.id)}" aria-label="${esc(it.title)}, ${SL[it.status]}. 탭하면 ${SL[NEXT[it.status]]}로" style="${bg}">
@@ -58,7 +59,7 @@ function poster(it, extra = '') {
 const live = () => [...items.values()].filter(i => i.status !== 'done');
 const urgency = it => { const d = daysTo(it.due); return d === null ? 9999 : d; };
 function score(it) {
-  let s = 0; if (it.status === 'doing') s += 30; const d = daysTo(it.due); if (d !== null && d >= 0 && d <= 21) s += 22 - d;
+  let s = 0; if (it.status === 'doing') s += 30; if (it.status === 'paused') s -= 12; const d = daysTo(it.due); if (d !== null && d >= 0 && d <= 21) s += 22 - d;
   return s + (hash(it.id + shuffle) % 13);
 }
 const inKind = i => K === 'all' || kindOf(i) === K;
@@ -86,6 +87,9 @@ function renderWall() {
   const w = live().filter(i => i.status === 'want' && (filt === 'all' || kindOf(i) === filt) && (!q || norm(i.title + ' ' + (i.why || '')).includes(norm(q)) || norm(i.title).includes(norm(q).slice(0, Math.max(2, norm(q).length - 1)))));
   w.sort((a, b) => urgency(a) - urgency(b) || (b.created || 0) - (a.created || 0));
   $('#wall').innerHTML = w.length ? w.map(i => poster(i)).join('') : `<p class="mute">${items.size ? '여기엔 아직 없어요.' : '비어 있어요. 위에서 제목만 적어 넣어 보세요.'}</p>`;
+  const li = i => `<li><button data-edit="${esc(i.id)}"><span class="dot" style="background:${SH[vis(i)]?.[0] || '#999'}"></span>${esc(i.title)}${i.prog ? `<span class="mute small">${esc(i.prog)}</span>` : ''}<span class="mute" style="margin-inline-start:auto;font-size:13px">${KIND[kindOf(i)] || ''}</span></button></li>`;
+  const ps = [...items.values()].filter(i => i.status === 'paused').sort((a, b) => (b.upd || 0) - (a.upd || 0));
+  $('#pausedBox').hidden = !ps.length; $('#pausedSum').textContent = `하다 만 것 ${ps.length}개`; $('#pausedList').innerHTML = ps.map(li).join('');
   const done = [...items.values()].filter(i => i.status === 'done').sort((a, b) => (b.upd || 0) - (a.upd || 0));
   $('#doneSum').textContent = `다 한 것 ${done.length}개`;
   $('#doneList').innerHTML = done.map(i => `<li><button data-edit="${esc(i.id)}"><span class="dot" style="background:${SH[vis(i)]?.[0] || '#999'}"></span>${esc(i.title)}<span class="mute" style="margin-inline-start:auto;font-size:13px">${KIND[kindOf(i)] || ''}</span></button></li>`).join('');
@@ -129,12 +133,13 @@ async function loadSettings() {
   let localSubs = null; try { localSubs = JSON.parse(localStorage.getItem('jjam-subs') || 'null'); } catch (e) { }
   if (data) settings = { tmdb: data.tmdb_token || '', rawg: data.rawg_key || '', auto: data.auto_fill !== false, subs: data.prefs?.subs || localSubs || null };
   else settings.subs = localSubs;
+  watcha = data?.prefs?.watcha || watcha; wIdx = null;
 }
 // quiet: 구독 칩처럼 자주 바뀌는 저장은 알림 없이
 async function saveSettings(quiet) {
   try { localStorage.setItem('jjam-subs', JSON.stringify(settings.subs || null)); } catch (e) { }
   const row = { user_id: user.id, tmdb_token: settings.tmdb, rawg_key: settings.rawg, auto_fill: settings.auto };
-  let { error } = await sb.from('settings').upsert({ ...row, prefs: { subs: settings.subs } });
+  let { error } = await sb.from('settings').upsert({ ...row, prefs: { subs: settings.subs, ...(watcha ? { watcha } : {}) } });
   if (error && /prefs/.test(error.message)) {
     ({ error } = await sb.from('settings').upsert(row));
     if (!error && !quiet) toast('저장했어요. 구독 선택을 다른 기기와 맞추려면 SQL 한 줄이 필요해요 (README 참고)');
@@ -534,7 +539,7 @@ $('#delBtn').addEventListener('click', e => {
 
 /* ---------- settings dialog ---------- */
 $('#setBtn').addEventListener('click', () => {
-  $('#sTmdb').value = settings.tmdb; $('#sRawg').value = settings.rawg; $('#sAuto').checked = settings.auto;
+  $('#sTmdb').value = settings.tmdb; $('#sRawg').value = settings.rawg; $('#sAuto').checked = settings.auto; syncWatchaNote();
   $('#who').textContent = user?.email ? `${user.email}로 로그인됨` : ''; $('#setDlg').classList.add('on');
 });
 $('#setClose').addEventListener('click', () => $('#setDlg').classList.remove('on'));
@@ -706,13 +711,13 @@ const LOADERS = {
   // 내 취향: 키노라이츠 통합·OTT별·박스오피스 순위(국내에서 지금 뜨는 작품)를 모아 내 목록 장르와 맞는 순으로
   async taste() {
     const gw = {};
-    for (const i of items.values()) if (i.type === 'tv') for (const g of i.genres || []) gw[g] = (gw[g] || 0) + (i.status === 'want' ? 1 : 2);
+    for (const i of items.values()) if (i.type === 'tv') for (const g of i.genres || []) gw[g] = (gw[g] || 0) + ({ want: 1, doing: 2, done: 2, paused: 0.5 }[i.status] ?? 1);
     if (!Object.keys(gw).length) throw new Error('내 목록에 장르가 있는 드라마·영화를 몇 개 담으면 보여요');
     const keys = ['kino:kino:', 'kino:boxoffice:', ...Object.entries(KINO_SLUG).map(([k, slug]) => `kino:${slug}:${k}`)];
     const lists = await Promise.all(keys.map(k => loadSec(k).catch(() => [])));
     const pool = new Map();
     for (const list of lists) for (const it of list) {
-      const n = norm(it.title); if (inMine(it.title)) continue;
+      const n = norm(it.title); if (inMine(it.title) || seenOf(it.title)?.exact) continue;
       const cur = pool.get(n);
       if (cur) { for (const w of it.where || []) if (!cur.it.where.includes(w)) cur.it.where.push(w); cur.best = Math.min(cur.best, it.order || 99); cur.hits++; }
       else pool.set(n, { it: { ...it, where: [...(it.where || [])], rank: '' }, best: it.order || 99, hits: 1 });
@@ -875,6 +880,42 @@ const secInfo = k => {
 const groupOf = k => groups().find(g => g.items.some(i => i.k === k));
 let lastSub = (() => { try { return JSON.parse(localStorage.getItem('jjam-dsub') || '{}'); } catch (e) { return {}; } })();
 const norm = s => (s || '').toLowerCase().replace(/[\s:：·\-–—'’!?.,]/g, '');
+/* ---------- 왓챠피디아 별점 백업: 목록엔 넣지 않고 "본 작품" 표시에만 씀 ---------- */
+let watcha = null, wIdx = null; // watcha: [[제목, 연도, 별점, 종류]]
+const baseT = t => norm(t).replace(/(시즌\d+|season\d+|\d+기|파트\d+|part\d+|\d+)$/i, '');
+function buildWIdx() {
+  wIdx = { ex: new Map(), base: new Map() };
+  for (const [t, y, r] of watcha || []) {
+    const n = norm(t); if (!wIdx.ex.has(n)) wIdx.ex.set(n, { r, y });
+    const b = baseT(t); if (b && !wIdx.base.has(b)) wIdx.base.set(b, { r, y });
+  }
+}
+// exact: 같은 작품, 아니면 이전 시즌·같은 시리즈를 본 것
+function seenOf(title) {
+  if (!watcha?.length) return null; if (!wIdx) buildWIdx();
+  const e = wIdx.ex.get(norm(title)); if (e) return { ...e, exact: true };
+  const b = wIdx.base.get(baseT(title)); return b ? { ...b, exact: false, part: baseT(title) === norm(title) } : null;
+}
+function parseCSV(text) {
+  const rows = []; let row = [], f = '', q = false;
+  text = text.replace(/^\uFEFF/, '');
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true; else if (c === ',') { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(f); f = ''; if (row.some(x => x !== '')) rows.push(row); row = []; }
+    else f += c;
+  }
+  row.push(f); if (row.some(x => x !== '')) rows.push(row);
+  return rows;
+}
+function readWatcha(text) {
+  const rows = parseCSV(text); if (rows.length < 2) throw new Error('CSV에 내용이 없어요');
+  const h = rows[0].map(x => x.trim().toLowerCase()), col = (...ns) => h.findIndex(x => ns.includes(x));
+  const ti = col('title', '제목'), yi = col('year', '연도'), ri = col('rating', '별점', '평점'), ty = col('type', '종류');
+  if (ti < 0) throw new Error('제목(Title) 칸을 찾지 못했어요');
+  return rows.slice(1).map(r => [r[ti]?.trim(), r[yi]?.trim() || '', parseFloat(r[ri]) || 0, (r[ty] || '').trim().toLowerCase().startsWith('tv') ? 't' : 'm']).filter(r => r[0]);
+}
 const inMine = t => [...items.values()].some(i => norm(i.title) === norm(t));
 const avail = it => (it.type === 'game' && !gp) || it.where.some(k => subs().includes(k));
 function renderSubs() {
@@ -885,10 +926,10 @@ function renderSubs() {
   if (miss.length) $('#subsNote').innerHTML = `${miss.map(o => esc(o.name)).join(', ')}: TMDB 한국 데이터에서 찾지 못해서 "어디서 볼 수 있나"에 표시되지 않아요. <details><summary>TMDB가 아는 한국 서비스 ${provNames.length}개 보기</summary>${provNames.map(esc).join(', ')}</details>`;
 }
 function dcard(it, n) {
-  const on = avail(it), had = inMine(it.title);
+  const on = avail(it), had = inMine(it.title), seen = it.type !== 'game' && seenOf(it.title);
   const where = it.type === 'game' && !gp ? '' : `<div class="where">${it.where.length ? it.where.map(k => k === 'rent' ? '<span>대여·구매만</span>' : k === 'theater' ? '<span class="on" style="--c:#7a5af8">극장 상영 중</span>' : !OTTK[k] ? '' : `<span class="${subs().includes(k) ? 'on' : ''}" style="--c:${OTTK[k].c}">${OTTK[k].name}</span>`).join('') : (it.type === 'game' ? '<span>게임패스 없음</span>' : '<span>국내 스트리밍 없음</span>')}</div>`;
-  return `<div class="dcard ${on ? '' : 'off'} ${it.type === 'game' && !it.poster ? 'wide' : ''}">
-    <div class="dimg" style="${safeUrl(it.img) ? `background-image:url('${safeUrl(it.img)}')` : ''}"><span class="drank">${esc(it.rank || n)}</span>
+  return `<div class="dcard ${on ? '' : 'off'} ${seen?.exact ? 'seen' : ''} ${it.type === 'game' && !it.poster ? 'wide' : ''}">
+    <div class="dimg" style="${safeUrl(it.img) ? `background-image:url('${safeUrl(it.img)}')` : ''}"><span class="drank">${esc(it.rank || n)}</span>${seen ? `<span class="dseen">${seen.exact ? '봤음' : seen.part ? '일부 시즌 봤음' : '이전 시즌 봤음'}${seen.r ? ' ★' + seen.r : ''}</span>` : ''}
       <button type="button" class="dadd" data-dadd="${esc(it.src + ':' + it.type + ':' + it.id)}" ${had ? 'disabled' : ''}>${had ? '담음 ✓' : '+ 담기'}</button></div>
     <div class="dtitle">${esc(it.title)}</div>
     <div class="dsub">${[it.year, it.kindUnknown ? '' : { tv: '시리즈', movie: '영화', game: '게임' }[it.type]].filter(Boolean).join(' · ')}</div>
@@ -921,6 +962,7 @@ function renderDiscover() {
   if (!dData || dData.pending.has(sec.k) && !dData.L[sec.k]) { $('#dLists').innerHTML = `<section class="dsec"><h2>${sec.t}<small>불러오는 중…</small></h2></section>`; return; }
   let list = dData.L[sec.k] || [];
   if (dOnlyMine) list = list.filter(avail);
+  if (dHideSeen) list = list.filter(i => !(i.type !== 'game' && seenOf(i.title)?.exact));
   const sub = sec.k === 'nf' && dData.nfWeek ? `${sec.s} · ${dData.nfWeek} 주` : sec.s;
   const empty = dData.errs[sec.k] ? esc(dData.errs[sec.k])
     : (sec.k === 'taste' || sec.k === 'tasteG') && !(dData.L[sec.k] || []).length ? '목록에 작품을 담고 "하는 중"이나 "다 했음"으로 바꾸면 비슷한 걸 찾아드려요.'
@@ -959,6 +1001,17 @@ $('#subs').addEventListener('click', e => {
   clearTimeout(subsTimer); subsTimer = setTimeout(() => saveSettings(true), 800);
 });
 $('#dOnlyMine').addEventListener('change', e => { dOnlyMine = e.target.checked; renderDiscover(); });
+let dHideSeen = false;
+$('#dHideSeen').addEventListener('change', e => { dHideSeen = e.target.checked; renderDiscover(); });
+function syncWatchaNote() { $('#wNote').textContent = watcha?.length ? `${watcha.length}개 저장됨 · 요즘 뜨는 것에 "봤음"으로 표시해요` : '아직 없어요'; $('#wClear').hidden = !watcha?.length; }
+$('#wFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    watcha = readWatcha(await f.text()); wIdx = null; await saveSettings(true); syncWatchaNote();
+    toast(`왓챠피디아 평가 ${watcha.length}개를 백업했어요`); if (dData) { for (const k in secP) if (k === 'taste') delete secP[k]; renderDiscover(); }
+  } catch (err) { toast('CSV를 읽지 못했어요: ' + err.message, null, null, 8000); }
+});
+$('#wClear').addEventListener('click', async () => { watcha = null; wIdx = null; await saveSettings(true); syncWatchaNote(); toast('왓챠피디아 백업을 지웠어요'); if (dData) renderDiscover(); });
 document.addEventListener('click', e => { const b = e.target.closest('[data-dadd]'); if (b && !b.disabled) addFromDiscover(b.dataset.dadd); });
 function route() {
   const disc = location.hash === '#discover';
