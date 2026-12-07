@@ -92,7 +92,7 @@ function renderWall() {
   $('#pausedBox').hidden = !ps.length; $('#pausedSum').textContent = `하다 만 것 ${ps.length}개`; $('#pausedList').innerHTML = ps.map(li).join('');
   const done = [...items.values()].filter(i => i.status === 'done').sort((a, b) => (b.upd || 0) - (a.upd || 0));
   $('#doneSum').textContent = `다 한 것 ${done.length}개`;
-  $('#doneList').innerHTML = done.map(i => `<li><button data-edit="${esc(i.id)}"><span class="dot" style="background:${SH[vis(i)]?.[0] || '#999'}"></span>${esc(i.title)}<span class="mute" style="margin-inline-start:auto;font-size:13px">${KIND[kindOf(i)] || ''}</span></button></li>`).join('');
+  $('#doneList').innerHTML = done.map(i => i.rating ? li(i).replace('<span class="mute" style="margin-inline-start:auto', `<span class="rate">★${i.rating}</span><span class="mute" style="margin-inline-start:auto`) : `<li><button data-edit="${esc(i.id)}"><span class="dot" style="background:${SH[vis(i)]?.[0] || '#999'}"></span>${esc(i.title)}<span class="mute" style="margin-inline-start:auto;font-size:13px">${KIND[kindOf(i)] || ''}</span></button></li>`).join('');
 }
 function render() { renderRecs(); renderShelf(); renderWall(); if (editId) syncPrev(); }
 const status = t => { $('#status').textContent = t; };
@@ -381,7 +381,9 @@ $('#toastAct').addEventListener('click', () => { tfn && tfn(); $('#toast').class
 /* ---------- tap / long-press ---------- */
 function cycle(id) {
   const it = items.get(id); if (!it) return; const prev = it.status, nx = NEXT[prev];
-  patch(id, { status: nx }); toast(`"${it.title.slice(0, 16)}" → ${SL[nx]}`, '되돌리기', () => patch(id, { status: prev }));
+  patch(id, { status: nx });
+  if (nx === 'done' && !it.rating) toast(`"${it.title.slice(0, 16)}" 다 했음 · 별점 줄까요?`, '★ 별점', () => openEdit(id), 6000);
+  else toast(`"${it.title.slice(0, 16)}" → ${SL[nx]}`, '되돌리기', () => patch(id, { status: prev }));
 }
 function bump(id) {
   const it = items.get(id); if (!it) return; const p = it.prog || '';
@@ -454,8 +456,26 @@ $('#pickBtn').addEventListener('click', () => {
 const form = $('#edit'); let ev = {};
 for (const g of form.querySelectorAll('.segs[data-k]')) g.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; ev[g.dataset.k] = b.dataset.v; seg(g, b.dataset.v);
-  if (g.dataset.k === 'kind') { ev.type = { drama: 'tv', movie: 'tv', game: 'game', mobile: 'game', act: 'act' }[ev.kind]; drawFormGenres(); }
+  if (g.dataset.k === 'kind') { ev.type = { drama: 'tv', movie: 'tv', game: 'game', mobile: 'game', act: 'act' }[ev.kind]; drawFormGenres(); drawStars(); }
 });
+/* ---------- 별점: 같은 별을 다시 누르면 반 개 ---------- */
+function drawStars() {
+  const r = ev.rating || 0;
+  $('#fStars').innerHTML = [1, 2, 3, 4, 5].map(n => `<button type="button" class="star ${r >= n ? 'on' : r >= n - 0.5 ? 'half' : ''}" data-star="${n}" aria-label="${n}점">★</button>`).join('')
+    + `<span class="mute small">${r ? r + '점' : '아직 없음'}</span>${r ? '<button type="button" class="linkBtn" data-star="0">지우기</button>' : ''}`;
+  const tv = ev.kind === 'drama' || ev.kind === 'movie';
+  $('#fWatcha').hidden = !tv;
+  if (tv) $('#fWatcha').href = watchaUrl($('#fTitle').value || items.get(editId)?.title || '');
+}
+$('#fStars').addEventListener('click', e => {
+  const b = e.target.closest('[data-star]'); if (!b) return; const n = +b.dataset.star;
+  ev.rating = n === 0 ? 0 : ev.rating === n ? n - 0.5 : n; drawStars();
+});
+// 왓챠피디아: 백업에 있는 작품은 그 작품 페이지, 없으면 검색 결과
+function watchaUrl(title) {
+  const s = seenOf(title);
+  return s?.exact && s.id ? `https://pedia.watcha.com/ko-KR/contents/${encodeURIComponent(s.id)}` : `https://pedia.watcha.com/ko-KR/search?query=${encodeURIComponent(title)}`;
+}
 $('#fGenres').addEventListener('click', e => {
   const b = e.target.closest('[data-g]'); if (!b) return; const g = b.dataset.g;
   ev.genres = ev.genres.includes(g) ? ev.genres.filter(x => x !== g) : [...ev.genres, g]; drawFormGenres();
@@ -481,9 +501,9 @@ function drawFormGenres() {
 function fillForm(it, metaOnly) {
   ev = { ...ev, type: it.type, kind: kindOf(it), genres: [...(it.genres || [])] };
   drawFormGenres();
-  if (!metaOnly) ev.status = it.status;
+  if (!metaOnly) { ev.status = it.status; ev.rating = it.rating || 0; }
   for (const g of form.querySelectorAll('.segs[data-k]')) seg(g, ev[g.dataset.k]);
-  $('#fWhy').value = it.why || '';
+  $('#fWhy').value = it.why || ''; drawStars();
   if (!metaOnly) { $('#fTitle').value = it.title; $('#fProg').value = it.prog || ''; $('#fDue').value = it.due || ''; }
 }
 function openEdit(id, focusPicker) {
@@ -526,7 +546,7 @@ document.addEventListener('paste', e => {
 form.addEventListener('submit', e => {
   e.preventDefault(); const it = items.get(editId); if (!it) return close();
   const why = $('#fWhy').value.trim();
-  const n = { ...it, title: $('#fTitle').value.trim() || it.title, type: ev.type, sub: ev.type === 'tv' ? ev.kind : ev.kind === 'mobile' ? 'mobile' : undefined, genres: ev.genres, status: ev.status, why, prog: $('#fProg').value.trim(), due: $('#fDue').value };
+  const n = { ...it, title: $('#fTitle').value.trim() || it.title, type: ev.type, sub: ev.type === 'tv' ? ev.kind : ev.kind === 'mobile' ? 'mobile' : undefined, genres: ev.genres, status: ev.status, rating: ev.rating || 0, why, prog: $('#fProg').value.trim(), due: $('#fDue').value };
   if (ev.genres.join() !== (it.genres || []).join()) n.genresAuto = false; // 직접 고친 장르는 자동으로 덮어쓰지 않음
   if (why !== (it.why || '')) n.whyAuto = false; // 직접 고친 소개는 이후 표지를 바꿔도 유지
   if (ev.type !== it.type || ev.kind !== kindOf(it)) n.metaAuto = false;
@@ -711,7 +731,7 @@ const LOADERS = {
   // 내 취향: 키노라이츠 통합·OTT별·박스오피스 순위(국내에서 지금 뜨는 작품)를 모아 내 목록 장르와 맞는 순으로
   async taste() {
     const gw = {};
-    for (const i of items.values()) if (i.type === 'tv') for (const g of i.genres || []) gw[g] = (gw[g] || 0) + ({ want: 1, doing: 2, done: 2, paused: 0.5 }[i.status] ?? 1);
+    for (const i of items.values()) if (i.type === 'tv') for (const g of i.genres || []) gw[g] = (gw[g] || 0) + (i.rating ? i.rating - 2.5 : ({ want: 1, doing: 2, done: 2, paused: 0.5 }[i.status] ?? 1)); // 별점: 낮게 준 장르는 빼기
     if (!Object.keys(gw).length) throw new Error('내 목록에 장르가 있는 드라마·영화를 몇 개 담으면 보여요');
     const keys = ['kino:kino:', 'kino:boxoffice:', ...Object.entries(KINO_SLUG).map(([k, slug]) => `kino:${slug}:${k}`)];
     const lists = await Promise.all(keys.map(k => loadSec(k).catch(() => [])));
@@ -725,7 +745,7 @@ const LOADERS = {
     const out = [];
     for (const v of pool.values()) {
       const gs = genresTmdb(v.it.genre_ids); if (!gs.length) continue;
-      const hit = gs.filter(g => gw[g]);
+      const hit = gs.filter(g => gw[g] > 0);
       const sc = hit.reduce((t, g) => t + gw[g], 0) / Math.sqrt(gs.length) + (31 - Math.min(30, v.best)) / 15 + v.hits * 0.3;
       if (!hit.length) continue;
       v.it.overview = `내 취향: ${hit.slice(0, 3).join('·')} · ` + (v.it.overview || '').replace(/^키노라이츠 \d+위( · (NEW|[▲▼]\d+))? · /, '');
@@ -885,13 +905,16 @@ let watcha = null, wIdx = null; // watcha: [[제목, 연도, 별점, 종류]]
 const baseT = t => norm(t).replace(/(시즌\d+|season\d+|\d+기|파트\d+|part\d+|\d+)$/i, '');
 function buildWIdx() {
   wIdx = { ex: new Map(), base: new Map() };
-  for (const [t, y, r] of watcha || []) {
-    const n = norm(t); if (!wIdx.ex.has(n)) wIdx.ex.set(n, { r, y });
+  for (const [t, y, r, , id] of watcha || []) {
+    const n = norm(t); if (!wIdx.ex.has(n)) wIdx.ex.set(n, { r, y, id });
     const b = baseT(t); if (b && !wIdx.base.has(b)) wIdx.base.set(b, { r, y });
   }
 }
 // exact: 같은 작품, 아니면 이전 시즌·같은 시리즈를 본 것
 function seenOf(title) {
+  if (watcha?.length && !wIdx) buildWIdx();
+  const n = norm(title), mine = [...items.values()].find(i => i.type === 'tv' && i.status === 'done' && norm(i.title) === n);
+  if (mine) return { r: mine.rating || 0, exact: true, mine: true, id: wIdx?.ex.get(n)?.id };
   if (!watcha?.length) return null; if (!wIdx) buildWIdx();
   const e = wIdx.ex.get(norm(title)); if (e) return { ...e, exact: true };
   const b = wIdx.base.get(baseT(title)); return b ? { ...b, exact: false, part: baseT(title) === norm(title) } : null;
@@ -913,9 +936,9 @@ function readWatcha(text) {
   const rows = parseCSV(text); if (rows.length < 2) throw new Error('CSV에 내용이 없어요');
   const h = rows[0].map(x => x.trim().toLowerCase()), col = (...ns) => h.findIndex(x => ns.includes(x));
   const ti = col('title', '제목'), yi = col('year', '연도'), ri = col('rating', '별점', '평점'), ty = col('type', '종류');
-  const si = col('status', '상태'); // '보고싶어요'는 본 게 아니라서 뺌
+  const si = col('status', '상태'), ii = col('id'); // '보고싶어요'는 본 게 아니라서 뺌
   if (ti < 0) throw new Error('제목(Title) 칸을 찾지 못했어요');
-  return rows.slice(1).filter(r => si < 0 || !/보고\s*싶/.test(r[si] || '')).map(r => [r[ti]?.trim(), r[yi]?.trim() || '', parseFloat(r[ri]) || 0, (r[ty] || '').trim().toLowerCase().startsWith('tv') ? 't' : 'm']).filter(r => r[0]);
+  return rows.slice(1).filter(r => si < 0 || !/보고\s*싶/.test(r[si] || '')).map(r => [r[ti]?.trim(), r[yi]?.trim() || '', parseFloat(r[ri]) || 0, (r[ty] || '').trim().toLowerCase().startsWith('tv') ? 't' : 'm', ii >= 0 ? (r[ii] || '').trim() : '']).filter(r => r[0]);
 }
 const inMine = t => [...items.values()].some(i => norm(i.title) === norm(t));
 const avail = it => (it.type === 'game' && !gp) || it.where.some(k => subs().includes(k));
