@@ -703,22 +703,30 @@ const LOADERS = {
   async trend() { return withWhere(((await tmdb('/trending/all/week?language=ko-KR')).results || []).filter(x => x.media_type === 'tv' || x.media_type === 'movie').slice(0, 20).map(x => tmdbItem(x, x.media_type))); },
   async krtv() { const ids = (await loadProviders()).join('|'); return withWhere(((await tmdb(`/discover/tv?language=ko-KR&watch_region=KR&with_watch_monetization_types=flatrate&with_watch_providers=${ids}&sort_by=popularity.desc`)).results || []).slice(0, 20).map(x => tmdbItem(x, 'tv'))); },
   async krmovie() { const ids = (await loadProviders()).join('|'); return withWhere(((await tmdb(`/discover/movie?language=ko-KR&watch_region=KR&with_watch_monetization_types=flatrate&with_watch_providers=${ids}&sort_by=popularity.desc`)).results || []).slice(0, 20).map(x => tmdbItem(x, 'movie'))); },
+  // 내 취향: 키노라이츠 통합·OTT별·박스오피스 순위(국내에서 지금 뜨는 작품)를 모아 내 목록 장르와 맞는 순으로
   async taste() {
-    const seeds = await tasteSeeds('tv'); if (!seeds.length) return [];
-    const score = new Map();
-    for (const s of seeds) {
-      try {
-        let ref = s.ref?.src === 'tmdb' ? s.ref : null;
-        if (!ref) { const r = (await tmdb(`/search/multi?query=${encodeURIComponent(s.title)}&language=ko-KR`)).results?.find(x => x.media_type === 'tv' || x.media_type === 'movie'); if (r) ref = { type: r.media_type, id: r.id }; }
-        if (!ref) continue;
-        for (const [i, x] of ((await tmdb(`/${ref.type}/${ref.id}/recommendations?language=ko-KR`)).results || []).slice(0, 15).entries()) {
-          const k = ref.type + ':' + x.id, cur = score.get(k) || { it: tmdbItem(x, x.media_type || ref.type), n: 0, from: s.title };
-          cur.n += 15 - i; score.set(k, cur);
-        }
-      } catch (e) { }
+    const gw = {};
+    for (const i of items.values()) if (i.type === 'tv') for (const g of i.genres || []) gw[g] = (gw[g] || 0) + (i.status === 'want' ? 1 : 2);
+    if (!Object.keys(gw).length) throw new Error('내 목록에 장르가 있는 드라마·영화를 몇 개 담으면 보여요');
+    const keys = ['kino:kino:', 'kino:boxoffice:', ...Object.entries(KINO_SLUG).map(([k, slug]) => `kino:${slug}:${k}`)];
+    const lists = await Promise.all(keys.map(k => loadSec(k).catch(() => [])));
+    const pool = new Map();
+    for (const list of lists) for (const it of list) {
+      const n = norm(it.title); if (inMine(it.title)) continue;
+      const cur = pool.get(n);
+      if (cur) { for (const w of it.where || []) if (!cur.it.where.includes(w)) cur.it.where.push(w); cur.best = Math.min(cur.best, it.order || 99); cur.hits++; }
+      else pool.set(n, { it: { ...it, where: [...(it.where || [])], rank: '' }, best: it.order || 99, hits: 1 });
     }
-    const list = [...score.values()].filter(v => !inMine(v.it.title)).sort((a, b) => b.n - a.n).slice(0, 20).map(v => { v.it.overview = `"${v.from}"와 비슷해요 · ` + v.it.overview; return v.it; });
-    return withWhere(list);
+    const out = [];
+    for (const v of pool.values()) {
+      const gs = genresTmdb(v.it.genre_ids); if (!gs.length) continue;
+      const hit = gs.filter(g => gw[g]);
+      const sc = hit.reduce((t, g) => t + gw[g], 0) / Math.sqrt(gs.length) + (31 - Math.min(30, v.best)) / 15 + v.hits * 0.3;
+      if (!hit.length) continue;
+      v.it.overview = `내 취향: ${hit.slice(0, 3).join('·')} · ` + (v.it.overview || '').replace(/^키노라이츠 \d+위( · (NEW|[▲▼]\d+))? · /, '');
+      out.push({ it: v.it, sc });
+    }
+    return out.sort((a, b) => b.sc - a.sc).slice(0, 24).map(v => v.it);
   },
   async games() { return ((await rawg(`/games?dates=${ymdOff(6)},${ymdOff(0)}&ordering=-added&page_size=20`)).results || []).filter(x => x.background_image).map(rawgItem); },
   async steamTop() { return (await fnCall('steam')).mostPlayed.slice(0, 20).map(steamItem); },
@@ -753,7 +761,7 @@ const SECS = [
   { k: 'nf', g: 'tv', b: '넷플릭스 Top 10', t: '넷플릭스 한국 Top 10', s: '넷플릭스 공식 주간 순위' },
   { k: 'kdrama', g: 'tv', b: '한국 드라마·예능', t: '한국 드라마·예능 인기', s: '최근 2년 한국 작품 인기순' },
   { k: 'kmovie', g: 'tv', b: '한국 영화', t: '한국 영화 인기', s: '최근 2년 한국 영화 인기순' },
-  { k: 'taste', g: 'tv', b: '내 취향', t: '내가 담은 것과 비슷한 작품', s: '다 봤거나 보는 중인 작품 기준' },
+  { k: 'taste', g: 'tv', b: '내 취향', t: '내 취향 · 지금 국내에서 뜨는 것 중', s: '키노라이츠 통합·OTT별·박스오피스 순위에서 내 목록 장르와 맞는 순' },
   { k: 'trend', g: 'tv', b: '전 세계 화제', t: '이번 주 전 세계 화제', s: 'TMDB 트렌딩' },
   { k: 'krtv', g: 'tv', b: 'OTT 시리즈', t: '국내 OTT 시리즈 인기', s: '국내 OTT에서 볼 수 있는 것 중 전 세계 인기순' },
   { k: 'krmovie', g: 'tv', b: 'OTT 영화', t: '국내 OTT 영화 인기', s: '국내 OTT에서 볼 수 있는 것 중 전 세계 인기순' },
@@ -850,6 +858,7 @@ const groups = () => {
   }));
   return [...ott,
     { id: 'korea', g: 'tv', b: '한국 전체', items: [{ k: 'kino:kino:', b: '통합 순위' }, { k: 'kino:boxoffice:', b: '박스오피스' }, ...(subs().includes('netflix') ? [] : [{ k: 'nf', b: '넷플릭스 Top 10' }]), { k: 'kdrama', b: '한국 드라마·예능' }, { k: 'kmovie', b: '한국 영화' }] },
+    { id: 'taste', g: 'tv', b: '내 취향', items: [{ k: 'taste', b: '지금 뜨는 것 중' }] },
     { id: 'gpg', g: 'game', b: '게임패스', items: [{ k: 'gpHot', b: '인기작' }, { k: 'gp', b: '최근 출시' }] },
     { id: 'steam', g: 'game', b: '스팀', items: [{ k: 'steamTop', b: '최다 플레이' }, { k: 'steamSell', b: '최고 판매' }] },
     { id: 'rawg', g: 'game', b: '요즘 뜨는 게임', items: [{ k: 'games', b: '최근 6개월' }] },
