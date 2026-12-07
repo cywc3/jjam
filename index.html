@@ -83,7 +83,7 @@
   <div class="wrap">
     <div class="head"><h2 id="h-wall">보고 싶고 하고 싶은 것</h2>
       <div class="filters" id="filters">
-        <button class="chip" data-f="all" aria-pressed="true">전체</button><button class="chip" data-f="drama" aria-pressed="false">드라마</button><button class="chip" data-f="movie" aria-pressed="false">영화</button><button class="chip" data-f="game" aria-pressed="false">게임</button><button class="chip" data-f="mobile" aria-pressed="false">모바일 게임</button><button class="chip" data-f="act" aria-pressed="false">활동</button>
+        <button class="chip" data-f="all" aria-pressed="true">전체</button><button class="chip" data-f="drama" aria-pressed="false">드라마</button><button class="chip" data-f="movie" aria-pressed="false">영화</button><button class="chip" data-f="game" aria-pressed="false">게임</button><button class="chip" data-f="mobile" aria-pressed="false">모바일 게임</button><button class="chip" data-f="act" aria-pressed="false">활동</button><a class="chip" id="shelfBtn" role="button" hidden title="AppShelf를 열어 목록을 짬 나면으로 공유하면 새 게임만 골라 담아요">↻ 폰 목록 새로고침</a>
         <input class="search" id="search" type="search" placeholder="찾기" aria-label="찾기">
       </div>
     </div>
@@ -153,7 +153,7 @@
     <label class="fld"><span>TMDB API 읽기 액세스 토큰 <small class="mute">드라마·영화 표지</small></span><input id="sTmdb" placeholder="eyJhbGciOi…"></label>
     <label class="fld"><span>RAWG API 키 <small class="mute">게임 표지</small></span><input id="sRawg" placeholder="32자리 키"></label>
     <label class="check"><input type="checkbox" id="sAuto"> 새로 담을 때 표지·정보 자동으로 채우기</label>
-    <div class="fld"><span>폰 게임</span><div class="segs"><button type="button" class="chip" id="impBtn">폰 게임 가져오기</button></div></div>
+    <div class="fld"><span>폰 게임</span><div class="segs"><button type="button" class="chip" id="impBtn">폰 게임 가져오기</button><button type="button" class="chip" id="shelfBtn2">AppShelf 열기</button></div></div>
     <div class="fld"><span>백업</span><div class="segs"><button type="button" class="chip" id="expBtn">JSON 내보내기</button><label class="chip">JSON 가져오기<input type="file" accept="application/json,.json" id="impFile" hidden></label></div></div>
     <p class="mute small" id="who"></p>
     <div class="acts"><button type="button" class="btn del" id="logoutBtn">로그아웃</button><span class="r"><button type="button" class="btn" id="setClose">닫기</button><button class="btn pri">저장</button></span></div>

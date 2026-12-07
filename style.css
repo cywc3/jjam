@@ -241,3 +241,4 @@ details.done summary{cursor:pointer;font-weight:700;min-height:44px;display:flex
 .btn[disabled]{opacity:.5;cursor:default}
 .iname{font:inherit;font-weight:700;border:1.5px solid var(--line);border-radius:8px;padding:4px 8px;background:var(--bg);min-height:34px;width:100%}
 .pgrid button.sq img{aspect-ratio:1/1;border-radius:18px}
+#shelfBtn[hidden]{display:none}#shelfBtn{cursor:pointer;text-decoration:none}

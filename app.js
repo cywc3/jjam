@@ -23,6 +23,9 @@ GENRE_VOCAB.mobile = [...GENRE_VOCAB.game, '카지노', '퀴즈', '음악', '단
 const PLAY_G = { GAME_ACTION: '액션', GAME_ADVENTURE: '어드벤처', GAME_ARCADE: '아케이드', GAME_BOARD: '보드', GAME_CARD: '카드', GAME_CASINO: '카지노', GAME_CASUAL: '캐주얼', GAME_EDUCATIONAL: '교육', GAME_MUSIC: '음악', GAME_PUZZLE: '퍼즐', GAME_RACING: '레이싱', GAME_ROLE_PLAYING: 'RPG', GAME_SIMULATION: '시뮬레이션', GAME_SPORTS: '스포츠', GAME_STRATEGY: '전략', GAME_TRIVIA: '퀴즈', GAME_WORD: '단어' };
 const isAndroid = /Android/i.test(navigator.userAgent);
 // 안드로이드 크롬에서 패키지 이름으로 앱 실행 (설치 경로 무관)
+// AppShelf 열기 (안 깔려 있으면 F-Droid 페이지로)
+const SHELF = 'io.github.xtratter.appshelf';
+const shelfUrl = () => `intent://launch#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=${SHELF};S.browser_fallback_url=${encodeURIComponent('https://f-droid.org/packages/' + SHELF + '/')};end`;
 const launchUrl = pkg => `intent://launch#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=${pkg};end`;
 const genresTmdb = ids => [...new Set((ids || []).map(i => TMDB_G[i]).filter(Boolean))].slice(0, 4);
 const genresRawg = slugs => [...new Set((slugs || []).map(g => RAWG_G[g]).filter(Boolean))].slice(0, 4);
@@ -420,7 +423,9 @@ document.addEventListener('drop', e => {
 function seg(group, val, attr = 'data-v') { for (const b of group.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.getAttribute(attr) === String(val))); }
 $('#qKind').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; K = b.dataset.v; G = 'all'; seg($('#qKind'), K); shuffle++; renderRecs(); });
 $('#qGenre').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; G = b.dataset.v; shuffle++; renderRecs(); });
-$('#filters').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; filt = b.dataset.f; seg($('#filters'), filt, 'data-f'); renderWall(); });
+$('#filters').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; filt = b.dataset.f; seg($('#filters'), filt, 'data-f'); $('#shelfBtn').hidden = !(isAndroid && filt === 'mobile'); renderWall(); });
+$('#shelfBtn').addEventListener('click', e => { e.stopPropagation(); location.href = shelfUrl(); });
+$('#shelfBtn2').addEventListener('click', () => { location.href = shelfUrl(); });
 $('#search').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); renderWall(); });
 $('#addType').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; addType = b.dataset.t; seg($('#addType'), addType, 'data-t'); });
 $('#addForm').addEventListener('submit', async e => {
@@ -845,8 +850,6 @@ const groups = () => {
   }));
   return [...ott,
     { id: 'korea', g: 'tv', b: '한국 전체', items: [{ k: 'kino:kino:', b: '통합 순위' }, { k: 'kino:boxoffice:', b: '박스오피스' }, ...(subs().includes('netflix') ? [] : [{ k: 'nf', b: '넷플릭스 Top 10' }]), { k: 'kdrama', b: '한국 드라마·예능' }, { k: 'kmovie', b: '한국 영화' }] },
-    { id: 'taste', g: 'tv', b: '내 취향', items: [{ k: 'taste', b: '비슷한 작품' }] },
-    { id: 'world', g: 'tv', b: '전 세계 화제', items: [{ k: 'trend', b: '이번 주' }] },
     { id: 'gpg', g: 'game', b: '게임패스', items: [{ k: 'gpHot', b: '인기작' }, { k: 'gp', b: '최근 출시' }] },
     { id: 'steam', g: 'game', b: '스팀', items: [{ k: 'steamTop', b: '최다 플레이' }, { k: 'steamSell', b: '최고 판매' }] },
     { id: 'rawg', g: 'game', b: '요즘 뜨는 게임', items: [{ k: 'games', b: '최근 6개월' }] },
