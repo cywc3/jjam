@@ -231,7 +231,7 @@ function card(p) {
   return `<article class="pcard${p.visited ? ' seen' : ''}" style="--c:${C.c}" data-pid="${esc(p.id)}" tabindex="0" role="button" aria-label="${esc(p.title)} 편집">
     <div class="pc-top"><span class="otag">${C.e} ${C.n}</span>${p.visited ? '<span class="otag v">가봤음</span>' : ''}${p.place?.lat ? '' : '<span class="otag w">위치 없음</span>'}</div>
     <h3>${esc(p.title)}</h3>${p.trail ? `<p class="pc-trail">${esc(trailLine(p.trail))}</p>` : ''}${sub ? `<p class="pc-sub">${esc(sub)}</p>` : ''}${p.memo ? `<p class="pc-memo">${esc(p.memo)}</p>` : ''}
-    <div class="pc-acts">${naverA(p)}${p.place?.lat ? `<button class="mini" data-from="${esc(p.id)}">여기서 코스 짜기</button>` : ''}</div>
+    <div class="pc-acts">${naverA(p)}${p.place?.lat ? `<button class="mini" data-from="${esc(p.id)}">이 곳으로 코스 짜기</button>` : ''}</div>
   </article>`;
 }
 function render() {
@@ -298,7 +298,7 @@ function drawEdit() {
   $('#oLocBox').hidden = !walk;
   const pl = p.place;
   $('#oPlace').innerHTML = pl ? `<span class="otag">📍 ${esc(pl.name)}</span><small class="mute">${esc(pl.addr || '')}</small><button type="button" class="mini" id="oUnplace">빼기</button>` : `<small class="mute">${walk ? '위치를 찾아 고르면 코스 짜기에 쓸 수 있어요' : '목록에서 가게를 고르면 위치가 저장돼요'}</small>`;
-  $('#oLinks').innerHTML = `${naverA(p, '네이버 지도에서 보기 ↗')}${kakaoUrl(p) ? `<a class="mini" href="${esc(kakaoUrl(p))}" target="_blank" rel="noopener">카카오맵 ↗</a>` : ''}`;
+  $('#oLinks').innerHTML = `${places.has(p.id) && pl?.lat ? `<button type="button" class="mini" data-cfrom="1">이 곳으로 코스 짜기</button>` : ''}${naverA(p, '네이버 지도에서 보기 ↗')}${kakaoUrl(p) ? `<a class="mini" href="${esc(kakaoUrl(p))}" target="_blank" rel="noopener">카카오맵 ↗</a>` : ''}`;
   $('#oLinks').hidden = !(p.title || pl);
   $('#oNaverHint').hidden = !!p.naver;
   saveDraft();
@@ -434,8 +434,29 @@ async function fallback(cats, at, used) {
   }
   return [];
 }
+// '어디서?'에 치기만 하고 목록에서 안 골랐을 때: 우리 목록에서 이름이 맞는 곳 → 카카오 검색 첫 결과
+async function resolveTyped() {
+  const q = $('#cWhere').value.trim(); if (!q) return false;
+  const nq = tnorm(q), mine = list().filter(p => p.place?.lat && tnorm(p.title + (p.place.name || '')).includes(nq))
+    .sort((a, b) => (tnorm(a.title).startsWith(nq) ? 0 : 1) - (tnorm(b.title).startsWith(nq) ? 0 : 1))[0];
+  if (mine) { setAnchor({ name: mine.title, lat: mine.place.lat, lng: mine.place.lng, pid: mine.id }); return true; }
+  const r = await kSearch(q, here ? { at: here, radius: 20000 } : {}).catch(() => []);
+  if (r[0]) { setAnchor({ name: r[0].name, lat: r[0].lat, lng: r[0].lng }); return true; }
+  toast(`‘${q}’을(를) 못 찾았어요. 목록에서 골라 주세요`); return false;
+}
+// 코스 출발지와 도착지가 다른 길(편도)은 다음 장소를 도착지 근처에서 찾음
+async function trailEndOf(x) {
+  const t = x.trail; if (!t || !t.en || t.cy === '순환' || t.en === t.st || !x.lat) return null;
+  const key = 'end:' + (t.id || x.name + t.en);
+  if (key in tgeo) return tgeo[key];
+  const r = await kSearch(t.en, { at: x, radius: 8000, sort: 'acc' }).catch(() => null);
+  if (!r) return null;
+  const e = r[0] && dist(x, r[0]) < 10000 ? { name: t.en, lat: r[0].lat, lng: r[0].lng } : null;
+  tgeo[key] = e; try { localStorage.setItem('jjam-tgeo', JSON.stringify(tgeo)); } catch (err) { }
+  return e;
+}
 async function buildCourse() {
-  if (!cAnchor) { toast('어디서 시작할지 먼저 골라 주세요'); $('#cWhere').focus(); return; }
+  if (!cAnchor && !(await resolveTyped())) { if (!$('#cWhere').value.trim()) toast('어디서 시작할지 먼저 골라 주세요'); $('#cWhere').focus(); return; }
   if (cBusy) return; cBusy = true; $('#cGo').disabled = true; $('#cOut').innerHTML = '<p class="cmsg">코스 짜는 중…</p>';
   try {
     const slots = PLAN[cLen].map(s => ({ ...s, cats: slotCats(s.t), cands: [], i: 0 }));
@@ -457,7 +478,7 @@ async function buildCourse() {
         s.cands = [...mine, ...pub, ...rec.filter(r => !mine.some(m => m.name === r.name))];
       }
       const pick = s.cands[s.i];
-      if (pick) { used.add(pick.name); prev = pick; }
+      if (pick) { used.add(pick.name); if (pick.trail && pick.end === undefined) pick.end = await trailEndOf(pick); prev = pick.end || pick; }
     }
     course = { len: cLen, anchor: cAnchor, slots: slots.filter(s => s.cands.length) };
     if (!course.slots.length) { $('#cOut').innerHTML = '<p class="cmsg">근처에서 갈 만한 곳을 못 찾았어요. 다른 곳에서 시작해 보세요.</p>'; course = null; return; }
@@ -470,14 +491,14 @@ function drawCourse(saved) {
   let prev = course.anchor, html = '';
   course.slots.forEach((s, n) => {
     const x = s.cands[s.i], C = CATS[x.cat] || CATS.food, d = dist(prev, x);
-    if (n || (course.anchor && !course.anchor.pid && isFinite(d) && d > 80)) html += `<li class="leg">${n ? '' : `${esc(course.anchor.name)}에서 `}${legLabel(d)}</li>`;
+    if (n || (course.anchor && !course.anchor.pid && isFinite(d) && d > 80)) html += `<li class="leg">${n ? (prev.isEnd ? `${esc(prev.name)}(도착)에서 ` : '') : `${esc(course.anchor.name)}에서 `}${legLabel(d)}</li>`;
     const badge = x.pub ? `<span class="otag m">${esc(SRC[x.trail?.src] || '공공 코스')}</span>` : x.rec ? '<span class="otag r">카카오 추천</span>' : x.visited ? '<span class="otag v">가봤음</span>' : x.pid ? '<span class="otag m">우리 목록</span>' : '';
     const inList = x.pid || list().some(p => p.place?.kid && p.place.kid === x.kid);
     html += `<li class="stop" style="--c:${C.c}"><div class="when"><b>${esc(s.time)}</b><small>${esc(s.label)}</small></div>
       <div class="sbody"><div class="pc-top"><span class="otag">${C.e} ${C.n}</span>${badge}</div>
-      <h3>${esc(x.title || x.name)}</h3><p class="pc-sub">${esc([x.title && x.title !== x.name ? (x.trail ? '출발 ' : '') + x.name : '', x.rec && !x.pub ? (x.kcat || '').split(' > ').pop() : '', region(x.jibun || x.addr)].filter(Boolean).join(' · '))}</p>${x.trail ? `<p class="pc-trail">${esc(trailLine(x.trail))}</p>` : ''}
+      <h3>${esc(x.title || x.name)}</h3><p class="pc-sub">${esc([x.title && x.title !== x.name ? (x.trail ? '출발 ' : '') + x.name : '', x.rec && !x.pub ? (x.kcat || '').split(' > ').pop() : '', region(x.jibun || x.addr)].filter(Boolean).join(' · '))}</p>${x.trail ? `<p class="pc-trail">${esc(trailLine(x.trail))}${x.end ? ` · 도착 ${esc(x.end.name)}` : ''}</p>` : ''}
       <div class="pc-acts">${naverA({ title: x.name, naver: x.naver, place: x, trail: x.trail }, undefined, x.pid)}${s.cands.length > 1 && !s.fixed && !saved ? `<button class="mini" data-swap="${n}">↻ 다른 곳 <small>${s.i + 1}/${s.cands.length}</small></button>` : ''}${x.rec && !inList ? `<button class="mini" data-keep="${n}">☆ 목록에 담기</button>` : ''}</div></div></li>`;
-    prev = x;
+    prev = x.end ? { ...x.end, isEnd: true } : x;
   });
   const last = course.slots.at(-1).cands[course.slots.at(-1).i];
   $('#cOut').innerHTML = `<ol class="course">${html}</ol>
@@ -495,6 +516,14 @@ function myLocation() {
     if (!navigator.geolocation) return rej(new Error('이 브라우저는 위치를 지원하지 않아요'));
     navigator.geolocation.getCurrentPosition(p => { here = { lat: p.coords.latitude, lng: p.coords.longitude }; res(here); }, () => rej(new Error('위치 권한을 허락해 주세요')), { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 });
   });
+}
+
+// 특정 항목을 기준으로 코스 짜기 (카드·편집 창의 버튼)
+function courseFrom(p) {
+  if (!p?.place?.lat) return toast('위치가 있어야 코스를 짤 수 있어요');
+  setAnchor({ name: p.title, lat: p.place.lat, lng: p.place.lng, pid: p.id });
+  if (location.hash !== '#out') location.hash = '#out';
+  window.scrollTo({ top: 0, behavior: 'smooth' }); buildCourse();
 }
 
 /* ---------- 이벤트 ---------- */
@@ -515,7 +544,7 @@ function bind() {
   document.getElementById('out').addEventListener('click', e => {
     if (e.target.closest('[data-oadd]')) return openEdit();
     const f = e.target.closest('[data-from]');
-    if (f) { const p = places.get(f.dataset.from); setAnchor({ name: p.title, lat: p.place.lat, lng: p.place.lng, pid: p.id }); window.scrollTo({ top: 0, behavior: 'smooth' }); buildCourse(); return; }
+    if (f) { courseFrom(places.get(f.dataset.from)); return; }
     const cs = e.target.closest('[data-course]');
     if (cs) { const c = places.get(cs.dataset.course); course = { len: c.len, anchor: c.anchor, slots: c.stops.map(s => ({ time: s.time, label: s.label, cands: [s], i: 0 })) }; drawCourse(c); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
     const cd = e.target.closest('[data-cdel]');
@@ -542,6 +571,7 @@ function bind() {
     const b = e.target.closest('[data-attach]'); if (!b || !shareText) return;
     const t = shareText, old = places.get(b.dataset.attach); closeEdit(); if (old) attachNaver(old, parseNaver(t), t);
   });
+  $('#oLinks').addEventListener('click', e => { if (e.target.closest('[data-cfrom]')) { const p = places.get(edit.id); closeEdit(); courseFrom(p); } });
   $('#oTrail').addEventListener('click', e => { if (e.target.id === 'oUntrail') { delete edit.trail; drawEdit(); } });
   $('#oForm').addEventListener('submit', e => {
     e.preventDefault();
@@ -571,9 +601,14 @@ function bind() {
   $('#cLen').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; cLen = b.dataset.v; for (const x of $('#cLen').children) x.setAttribute('aria-pressed', String(x === b)); });
   $('#cAct').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; cAct = b.dataset.v; for (const x of $('#cAct').querySelectorAll('button')) x.setAttribute('aria-pressed', String(x === b)); });
   $('#cGo').addEventListener('click', buildCourse);
+  $('#cWhere').addEventListener('keydown', e => { if (e.key === 'Enter' && $('#cWhereSug').hidden) { e.preventDefault(); buildCourse(); } });
   $('#cOut').addEventListener('click', e => {
     const sw = e.target.closest('[data-swap]');
-    if (sw) { const s = course.slots[+sw.dataset.swap]; s.i = (s.i + 1) % s.cands.length; drawCourse(); return; }
+    if (sw) {
+      const s = course.slots[+sw.dataset.swap]; s.i = (s.i + 1) % s.cands.length; drawCourse();
+      const x = s.cands[s.i]; if (x.trail && x.end === undefined) trailEndOf(x).then(e => { x.end = e; drawCourse(); });
+      return;
+    }
     const k = e.target.closest('[data-keep]');
     if (k) {
       const s = course.slots[+k.dataset.keep], x = s.cands[s.i];
