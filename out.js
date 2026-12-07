@@ -301,12 +301,25 @@ function drawEdit() {
   $('#oLinks').innerHTML = `${naverA(p, '네이버 지도에서 보기 ↗')}${kakaoUrl(p) ? `<a class="mini" href="${esc(kakaoUrl(p))}" target="_blank" rel="noopener">카카오맵 ↗</a>` : ''}`;
   $('#oLinks').hidden = !(p.title || pl);
   $('#oNaverHint').hidden = !!p.naver;
+  saveDraft();
 }
+// 작성 중인 폼 임시 보관 (네이버 지도 앱에 다녀오는 사이 앱이 새로 열려도 복원)
+const DRAFT = 'jjam-out-draft', LASTCAT = 'jjam-out-lastcat';
+const lastCat = () => { try { return localStorage.getItem(LASTCAT) || ''; } catch (e) { return ''; } };
+function saveDraft() {
+  if (!edit) return;
+  const d = { ...edit, title: $('#oTitle').value, memo: $('#oMemo').value, naver: $('#oNaver').value.trim(), visited: $('#oVisited').checked };
+  if (!d.title.trim() && !d.memo.trim() && !d.naver && !d.place) return clearDraft(); // 빈 폼은 보관 안 함
+  try { localStorage.setItem(DRAFT, JSON.stringify({ at: Date.now(), d })); } catch (e) { }
+}
+const clearDraft = () => { try { localStorage.removeItem(DRAFT); } catch (e) { } };
+function loadDraft() { try { const x = JSON.parse(localStorage.getItem(DRAFT) || 'null'); return x && Date.now() - x.at < 3 * 3600e3 ? x.d : null; } catch (e) { return null; } }
 function openEdit(p) {
-  edit = p ? JSON.parse(JSON.stringify(p)) : { id: newId(), cat: oFilt !== 'all' ? oFilt : 'food', title: '', memo: '', visited: false, created: Date.now() };
-  $('#oDlgT').textContent = p ? '자세히' : '같이 갈 곳 담기';
+  edit = p ? JSON.parse(JSON.stringify(p)) : { id: newId(), cat: oFilt !== 'all' ? oFilt : lastCat() || 'food', title: '', memo: '', visited: false, created: Date.now() };
+  const saved = places.has(edit.id);
+  $('#oDlgT').textContent = saved ? '자세히' : '같이 갈 곳 담기';
   $('#oTitle').value = edit.title; $('#oLoc').value = ''; $('#oMemo').value = edit.memo || ''; $('#oNaver').value = edit.naver || ''; $('#oVisited').checked = !!edit.visited;
-  $('#oDel').hidden = !p; $('#oAttach').hidden = true; drawEdit();
+  $('#oDel').hidden = !saved; $('#oAttach').hidden = true; drawEdit();
   $('#oDlg').classList.add('on'); setTimeout(() => $('#oTitle').focus(), 50);
 }
 // 네이버 공유 텍스트를 편집 중인 항목에 반영: 이름은 네이버 것으로, 링크 저장, 위치는 카카오에서 맞춤
@@ -329,6 +342,16 @@ async function applyNaver(text) {
   return true;
 }
 // 같은 장소 이름이 네이버·카카오에서 다를 때: 네이버 지도 앱 공유 → 짬 나면으로 들어온 경우
+async function fillFormNaver(n) {
+  const me = edit; me.naver = n.url; $('#oNaver').value = n.url; localStorage.removeItem(NVWAIT);
+  $('#oDlg').classList.add('on'); saveDraft();
+  toast(`작성 중이던 ‘${$('#oTitle').value.trim() || '항목'}’에 네이버 지도 링크를 넣었어요. 저장을 눌러 주세요`, null, null, 6000);
+  if (!me.place?.lat) {
+    const x = await matchNaver(n).catch(() => null);
+    if (x && edit === me) me.place = { name: n.name || x.name, addr: x.addr || n.addr, jibun: x.jibun, lat: x.lat, lng: x.lng, kakao: x.kakao, kid: x.kid };
+  }
+  if (edit === me) drawEdit();
+}
 // 이미 담아 둔 장소와 같은 곳인지: 주소가 같거나, 이름이 같거나, 좌표가 80m 안
 const addrKey = a => (a || '').replace(/^(\S+)/, w => SIDO[w] || w).replace(/\s+/g, '');
 function sameAs(n, x) {
@@ -346,6 +369,8 @@ function attachNaver(old, n, text) {
 // 네이버 지도 앱에서 '공유 → 짬 나면': 방금 지도를 열었던 항목이나 이미 담아 둔 같은 장소면 그 항목에 링크만 붙이고, 아니면 새로 담기
 export async function openNaverShare(text) {
   if (!ready || !isNaverShare(text)) return false;
+  // 작성 중인 폼이 있으면 그 폼의 '네이버 지도 공유' 칸에만 넣음 (종류·제목·메모는 그대로)
+  if (edit) { await fillFormNaver(parseNaver(text)); return true; }
   // 공유로 앱이 막 열린 경우 이 기기에 저장된 게 없을 수 있어 서버에서 다 불러온 뒤에 비교
   await Promise.race([loadedP?.catch(() => { }), new Promise(r => setTimeout(r, 6000))]);
   const n = parseNaver(text), wid = waitingFor(); localStorage.removeItem(NVWAIT);
@@ -363,7 +388,7 @@ function drawAttach(n) {
   box.hidden = !c.length;
   box.innerHTML = c.length ? `<small class="mute">이미 담은 곳에 링크만 붙일까요?</small>${c.map(o => `<button type="button" class="mini" data-attach="${esc(o.p.id)}">${CATS[o.p.cat]?.e || ''} ${esc(o.p.title)} <small>${o.d < 1000 ? Math.round(o.d) + 'm' : (o.d / 1000).toFixed(1) + 'km'}</small></button>`).join('')}` : '';
 }
-const closeEdit = () => { $('#oDlg').classList.remove('on'); edit = null; shareText = null; $('#oAttach').hidden = true; };
+const closeEdit = () => { $('#oDlg').classList.remove('on'); edit = null; shareText = null; $('#oAttach').hidden = true; clearDraft(); };
 function setPlace(x) {
   edit.place = { name: x.name, addr: x.addr, jibun: x.jibun, lat: x.lat, lng: x.lng, kakao: x.kakao, kid: x.kid };
   const g = guessCat(x);
@@ -486,7 +511,7 @@ function bind() {
     $(g).addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-pid]')) openEdit(places.get(e.target.dataset.pid)); });
   }
   // 네이버 지도를 연 항목 기억 (돌아와서 공유하면 그 항목에 붙임)
-  document.addEventListener('click', e => { const a = e.target.closest('[data-nv]'); if (a) try { localStorage.setItem(NVWAIT, JSON.stringify({ id: a.dataset.nv, at: Date.now() })); } catch (err) { } }, true);
+  document.addEventListener('click', e => { if (e.target.closest('#oDlg a')) saveDraft(); const a = e.target.closest('[data-nv]'); if (a) try { localStorage.setItem(NVWAIT, JSON.stringify({ id: a.dataset.nv, at: Date.now() })); } catch (err) { } }, true);
   document.getElementById('out').addEventListener('click', e => {
     if (e.target.closest('[data-oadd]')) return openEdit();
     const f = e.target.closest('[data-from]');
@@ -525,10 +550,12 @@ function bind() {
     delete edit.catTouched;
     const p = { ...edit, title: t.slice(0, 80), memo: $('#oMemo').value.trim(), naver: /^https:\/\/(naver\.me|m?\.?map\.naver\.com|map\.naver\.com|m\.place\.naver\.com|place\.naver\.com)\//.test(nv) ? nv : '', visited: $('#oVisited').checked };
     if (local) p.localOnly = true;
+    try { localStorage.setItem(LASTCAT, p.cat); } catch (err) { }
     const isNew = !places.has(p.id); closeEdit(); put(p);
     if (isNew) toast(`${CATS[p.cat].n}에 담았어요${p.place ? '' : ' · 위치가 없으면 코스엔 안 들어가요'}`);
   });
   $('#oCancel').addEventListener('click', closeEdit);
+  $('#oForm').addEventListener('input', saveDraft); $('#oForm').addEventListener('change', saveDraft);
   $('#oDlg').addEventListener('click', e => { if (e.target.id === 'oDlg') closeEdit(); });
   $('#oDel').addEventListener('click', () => { const p = places.get(edit.id); closeEdit(); if (p) { del(p.id); toast(`'${p.title}'을(를) 지웠어요`, '되돌리기', () => put(p)); } });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && edit) closeEdit(); });
@@ -568,6 +595,8 @@ export async function startOut(client, u, toastFn) {
   if (started) return; started = true;
   sb = client; user = u; toast = toastFn || toast;
   bind(); ready = true; loadCache(); render();
+  const dr = loadDraft();
+  if (dr) { if (!location.hash.startsWith('#out')) location.hash = '#out'; openEdit(dr); }
   loadedP = loadAll(); await loadedP; if (!local) subscribe();
 }
 // 화면에 보일 때마다 (위치 권한이 이미 있으면 내 위치를 조용히 알아 둠)
