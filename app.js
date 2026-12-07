@@ -157,7 +157,12 @@ const LIGHT_TV = [35, 16, 10751, 10764, 10767, 10402], HEAVY_TV = [99, 36, 10752
 const LIGHT_G = ['casual', 'puzzle', 'arcade', 'card', 'board-games', 'family'], HEAVY_G = ['role-playing-games-rpg', 'strategy', 'massively-multiplayer'];
 const firstSentence = s => { s = (s || '').trim(); const m = s.match(/^.{8,60}?[.!?。]/); return (m ? m[0] : s.slice(0, 50) + (s.length > 50 ? '…' : '')); };
 
-async function searchTMDB(query) {
+const tmdbMemo = new Map(); // 같은 검색어는 다시 부르지 않음 (자동완성이 빨라짐)
+function searchTMDB(query) {
+  const k = norm(query); if (!tmdbMemo.has(k)) tmdbMemo.set(k, searchTMDB0(query).catch(e => { tmdbMemo.delete(k); throw e; }));
+  return tmdbMemo.get(k);
+}
+async function searchTMDB0(query) {
   if (!settings.tmdb) throw new Error('설정(⚙)에서 TMDB 토큰을 넣어 주세요');
   const r = await fetch(`https://api.themoviedb.org/3/search/multi?query=${encodeURIComponent(query)}&language=ko-KR&include_adult=false`, { headers: { Authorization: 'Bearer ' + settings.tmdb, accept: 'application/json' } });
   if (!r.ok) throw new Error('TMDB 오류 ' + r.status);
@@ -186,14 +191,39 @@ function similar(a, b) {
   const A = bg(a), B = bg(b); let hit = 0; for (const [k, n] of A) hit += Math.min(n, B.get(k) || 0);
   return (2 * hit) / Math.max(1, a.length + b.length - 2);
 }
-async function searchTV(query) {
-  let r = await searchTMDB(query);
-  if (r.length < 3) {
-    const alts = [...new Set(await wikiTitles(query))].filter(t => norm(t) !== norm(query)).slice(0, 3);
-    for (const a of alts) r.push(...await searchTMDB(a).catch(() => []));
+const SEASON_RE = /\s*(?:시즌\s*(\d+)|season\s*(\d+)|(\d+)\s*기)\s*$/i;
+async function searchTV(query, opts = {}) {
+  // "지구마블 세계여행 시즌4"처럼 시즌을 붙여 써도 찾기 (TMDB는 시즌을 한 작품으로 묶음)
+  const sm = query.match(SEASON_RE), want = sm ? +(sm[1] || sm[2] || sm[3]) : 0, base = sm ? query.slice(0, sm.index).trim() || query : query;
+  let r = [...await searchTMDB(base)];
+  if (r.length < 3 && !opts.fast) {
+    const alts = [...new Set(await wikiTitles(base))].filter(t => norm(t) !== norm(base)).slice(0, 3);
+    for (const x of await Promise.all(alts.map(a => searchTMDB(a).catch(() => [])))) r.push(...x);
   }
   const seen = new Set(); r = r.filter(x => !seen.has(x.img) && seen.add(x.img));
-  return r.map((x, i) => ({ x, s: similar(x.name, query) * 2 - i * 0.02 })).sort((a, b) => b.s - a.s).map(v => v.x).slice(0, 12);
+  r = r.map((x, i) => ({ x, s: similar(x.name, base) * 2 - i * 0.02 })).sort((a, b) => b.s - a.s).map(v => v.x).slice(0, 12);
+  if (!opts.fast && r[0]) r = await withSeasons(r, base, want);
+  return r;
+}
+// 맨 위 시리즈가 여러 시즌이면 최신 시즌부터 따로 보여 줌 (찾는 시즌이 있으면 맨 앞)
+const tvDetail = new Map();
+async function withSeasons(r, base, want) {
+  const top = r[0]; if (top.ref?.type !== 'tv' || similar(top.name, base) < 0.4) return r;
+  try {
+    if (!tvDetail.has(top.ref.id)) tvDetail.set(top.ref.id, tmdb(`/tv/${top.ref.id}?language=ko-KR`));
+    const d = await tvDetail.get(top.ref.id);
+    const ss = (d.seasons || []).filter(x => x.season_number > 0 && (x.episode_count || 0) > 0).sort((a, b) => b.season_number - a.season_number);
+    if (ss.length < 2) return r;
+    const pick = [...(want ? ss.filter(x => x.season_number === want) : []), ...ss.filter(x => x.season_number !== want)].slice(0, 3);
+    const rows = pick.map(x => ({
+      ...top, name: `${top.name} 시즌 ${x.season_number}`,
+      img: x.poster_path ? 'https://image.tmdb.org/t/p/w500' + x.poster_path : top.img, thumb: x.poster_path ? 'https://image.tmdb.org/t/p/w185' + x.poster_path : top.thumb,
+      sub: [(x.air_date || '').slice(0, 4), `시즌 ${x.season_number}${x.season_number === ss[0].season_number ? ' · 최신' : ''}`, `${x.episode_count}화`].filter(Boolean).join(' · '),
+      ref: { ...top.ref, season: x.season_number }, meta: { ...top.meta, prog: `시즌 ${x.season_number}` }
+    }));
+    top.sub = `${top.sub} · 시즌 ${ss[0].season_number}까지`;
+    return want ? [...rows, top, ...r.slice(1)] : [top, ...rows, ...r.slice(1)];
+  } catch (e) { return r; }
 }
 // 한글 게임 제목 → 한국어 위키백과 문서의 영어판 제목 (예: 하데스 2 → Hades II). 한글 제목은 기억해 뒀다가 표시에 씀
 const enToKo = new Map();
@@ -319,9 +349,14 @@ $('#addInput').addEventListener('input', () => {
   if (qv.length < 2 || addType === 'act') return closeSug();
   sugTimer = setTimeout(async () => {
     const my = ++sugSeq;
-    try { const r = await SEARCH[addType](qv); if (my !== sugSeq || $('#addInput').value.trim() !== qv) return; sugList = r.slice(0, 6); sugIdx = -1; drawSug(); }
+    const show = r => { if (my !== sugSeq || $('#addInput').value.trim() !== qv) return false; sugList = r.slice(0, 7); sugIdx = -1; drawSug(); return true; };
+    try {
+      // 영상: TMDB 결과를 먼저 보여 주고, 시즌·철자 보정 결과는 뒤이어 채움
+      if (addType === 'tv') { const f = await searchTV(qv, { fast: true }).catch(() => null); if (f?.length && !show(f)) return; }
+      show(await SEARCH[addType](qv));
+    }
     catch (e) { closeSug(); }
-  }, 350);
+  }, 250);
 });
 $('#addInput').addEventListener('keydown', e => {
   if ($('#suggest').hidden) return;
