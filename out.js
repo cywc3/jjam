@@ -203,7 +203,10 @@ function naverUrl(p) {
   }
   return nSearch(placeName(p));
 }
-const naverA = (p, label = '네이버 지도 ↗') => { const u = naverUrl(p); return `<a class="mini" href="${esc(u)}"${u.startsWith('https:') ? ' target="_blank" rel="noopener"' : ''}>${label}</a>`; };
+// data-nv: 여기서 네이버 지도를 열고 그 앱에서 '공유 → 짬 나면'하면 이 항목에 링크를 붙임
+const naverA = (p, label = '네이버 지도 ↗', id = p.id) => { const u = naverUrl(p); return `<a class="mini" href="${esc(u)}"${u.startsWith('https:') ? ' target="_blank" rel="noopener"' : ''}${id && !p.naver ? ` data-nv="${esc(id)}"` : ''}>${label}</a>`; };
+const NVWAIT = 'jjam-nvwait';
+function waitingFor() { try { const w = JSON.parse(localStorage.getItem(NVWAIT) || 'null'); return w && Date.now() - w.at < 20 * 60e3 && places.has(w.id) ? w.id : null; } catch (e) { return null; } }
 const kakaoUrl = p => safeUrl(p.place?.kakao) || (p.place?.lat ? `https://map.kakao.com/link/map/${encodeURIComponent(placeName(p))},${p.place.lat},${p.place.lng}` : '');
 
 /* ---------- 거리 ---------- */
@@ -328,6 +331,16 @@ async function applyNaver(text) {
 // 같은 장소 이름이 네이버·카카오에서 다를 때: 네이버 지도 앱 공유 → 짬 나면으로 들어온 경우
 export function openNaverShare(text) {
   if (!ready || !isNaverShare(text)) return false;
+  // 방금 이 앱에서 네이버 지도를 열었던 항목이 있으면 그 항목에 링크만 붙임 (제목·위치·코스 정보는 그대로)
+  const id = waitingFor(); localStorage.removeItem(NVWAIT);
+  if (id) {
+    const old = places.get(id), n = parseNaver(text);
+    const p = { ...old, naver: n.url };
+    put(p);
+    toast(`‘${old.title}’에 네이버 지도 링크를 붙였어요`, '새로 담기로', () => { put(old); openEdit(); applyNaver(text); }, 8000);
+    if (!old.place?.lat) matchNaver(n).then(x => { if (x) put({ ...places.get(id), place: { name: n.name || x.name, addr: x.addr || n.addr, jibun: x.jibun, lat: x.lat, lng: x.lng, kakao: x.kakao, kid: x.kid } }); }).catch(() => { });
+    return true;
+  }
   openEdit(); applyNaver(text); return true;
 }
 const closeEdit = () => { $('#oDlg').classList.remove('on'); edit = null; };
@@ -418,7 +431,7 @@ function drawCourse(saved) {
     html += `<li class="stop" style="--c:${C.c}"><div class="when"><b>${esc(s.time)}</b><small>${esc(s.label)}</small></div>
       <div class="sbody"><div class="pc-top"><span class="otag">${C.e} ${C.n}</span>${badge}</div>
       <h3>${esc(x.title || x.name)}</h3><p class="pc-sub">${esc([x.title && x.title !== x.name ? (x.trail ? '출발 ' : '') + x.name : '', x.rec && !x.pub ? (x.kcat || '').split(' > ').pop() : '', region(x.jibun || x.addr)].filter(Boolean).join(' · '))}</p>${x.trail ? `<p class="pc-trail">${esc(trailLine(x.trail))}</p>` : ''}
-      <div class="pc-acts">${naverA({ title: x.name, naver: x.naver, place: x, trail: x.trail })}${s.cands.length > 1 && !s.fixed && !saved ? `<button class="mini" data-swap="${n}">↻ 다른 곳 <small>${s.i + 1}/${s.cands.length}</small></button>` : ''}${x.rec && !inList ? `<button class="mini" data-keep="${n}">☆ 목록에 담기</button>` : ''}</div></div></li>`;
+      <div class="pc-acts">${naverA({ title: x.name, naver: x.naver, place: x, trail: x.trail }, undefined, x.pid)}${s.cands.length > 1 && !s.fixed && !saved ? `<button class="mini" data-swap="${n}">↻ 다른 곳 <small>${s.i + 1}/${s.cands.length}</small></button>` : ''}${x.rec && !inList ? `<button class="mini" data-keep="${n}">☆ 목록에 담기</button>` : ''}</div></div></li>`;
     prev = x;
   });
   const last = course.slots.at(-1).cands[course.slots.at(-1).i];
@@ -452,6 +465,8 @@ function bind() {
     $(g).addEventListener('click', openCard);
     $(g).addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-pid]')) openEdit(places.get(e.target.dataset.pid)); });
   }
+  // 네이버 지도를 연 항목 기억 (돌아와서 공유하면 그 항목에 붙임)
+  document.addEventListener('click', e => { const a = e.target.closest('[data-nv]'); if (a) try { localStorage.setItem(NVWAIT, JSON.stringify({ id: a.dataset.nv, at: Date.now() })); } catch (err) { } }, true);
   document.getElementById('out').addEventListener('click', e => {
     if (e.target.closest('[data-oadd]')) return openEdit();
     const f = e.target.closest('[data-from]');
