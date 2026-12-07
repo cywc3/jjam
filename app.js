@@ -339,19 +339,30 @@ async function shrink(file) {
 }
 async function setImage(id, file) {
   if (!file || !/^image\//.test(file.type)) return toast('이미지 파일이 아니에요');
-  toast('올리는 중…');
-  const path = `${user.id}/${id}-${Date.now()}.jpg`;
-  const { error } = await sb.storage.from('covers').upload(path, await shrink(file), { contentType: 'image/jpeg', upsert: true });
-  if (error) return toast('올리기 실패: ' + error.message);
-  const { data } = sb.storage.from('covers').getPublicUrl(path);
-  await patch(id, { img: data.publicUrl }); toast('표지를 넣었어요');
+  if (editId === id) { try { $('#fPrev').style.backgroundImage = `url('${URL.createObjectURL(file)}')`; } catch (e) { } }
+  toast('올리는 중…', null, null, 25000);
+  try {
+    const blob = await shrink(file), ext = blob.type === 'image/png' ? 'png' : 'jpg';
+    const path = `${user.id}/${id}-${Date.now()}.${ext}`;
+    const up = sb.storage.from('covers').upload(path, blob, { contentType: blob.type || 'image/jpeg', upsert: false, cacheControl: '31536000' });
+    const { error } = await Promise.race([up, new Promise(r => setTimeout(() => r({ error: { message: '20초 안에 응답이 없어요 (네트워크 확인)' } }), 20000))]);
+    if (error) throw error;
+    const { data } = sb.storage.from('covers').getPublicUrl(path);
+    await patch(id, { img: data.publicUrl }); toast('표지를 넣었어요');
+  } catch (e) {
+    console.error('[짬 나면] 표지 올리기 실패', e);
+    const m = e?.message || String(e);
+    const hint = /row-level security|policy|Unauthorized|403/i.test(m) ? ' → 저장소 권한 SQL을 실행해 주세요 (README)' : /Bucket not found/i.test(m) ? ' → covers 저장소가 없어요 (schema.sql 실행)' : '';
+    toast('표지 올리기 실패: ' + m + hint, null, null, 12000);
+    if (editId === id) syncPrev();
+  }
 }
 
 /* ---------- toast ---------- */
 let tt, tfn = null;
-function toast(m, label, fn) {
+function toast(m, label, fn, ms = 4500) {
   $('#toastMsg').textContent = m; $('#toastAct').hidden = !label; $('#toastAct').textContent = label || ''; tfn = fn || null;
-  $('#toast').classList.add('on'); clearTimeout(tt); tt = setTimeout(() => $('#toast').classList.remove('on'), 4500);
+  $('#toast').classList.add('on'); clearTimeout(tt); tt = setTimeout(() => $('#toast').classList.remove('on'), ms);
 }
 $('#toastAct').addEventListener('click', () => { tfn && tfn(); $('#toast').classList.remove('on'); });
 
