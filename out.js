@@ -596,7 +596,9 @@ export async function startOut(client, u, toastFn) {
   sb = client; user = u; toast = toastFn || toast;
   bind(); ready = true; loadCache(); render();
   const dr = loadDraft();
-  if (dr) { if (!location.hash.startsWith('#out')) location.hash = '#out'; openEdit(dr); }
+  // 공유로 열린 경우(#import, ?text=)는 주소를 건드리지 않음 — 바꾸면 공유 내용을 못 읽음. 화면 전환은 공유 처리 쪽에서
+  const sharing = location.hash === '#import' || /[?&](text|title|url)=/.test(location.search);
+  if (dr) { if (!sharing && !location.hash.startsWith('#out')) location.hash = '#out'; openEdit(dr); }
   loadedP = loadAll(); await loadedP; if (!local) subscribe();
 }
 // 화면에 보일 때마다 (위치 권한이 이미 있으면 내 위치를 조용히 알아 둠)
