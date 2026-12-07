@@ -913,8 +913,9 @@ function readWatcha(text) {
   const rows = parseCSV(text); if (rows.length < 2) throw new Error('CSV에 내용이 없어요');
   const h = rows[0].map(x => x.trim().toLowerCase()), col = (...ns) => h.findIndex(x => ns.includes(x));
   const ti = col('title', '제목'), yi = col('year', '연도'), ri = col('rating', '별점', '평점'), ty = col('type', '종류');
+  const si = col('status', '상태'); // '보고싶어요'는 본 게 아니라서 뺌
   if (ti < 0) throw new Error('제목(Title) 칸을 찾지 못했어요');
-  return rows.slice(1).map(r => [r[ti]?.trim(), r[yi]?.trim() || '', parseFloat(r[ri]) || 0, (r[ty] || '').trim().toLowerCase().startsWith('tv') ? 't' : 'm']).filter(r => r[0]);
+  return rows.slice(1).filter(r => si < 0 || !/보고\s*싶/.test(r[si] || '')).map(r => [r[ti]?.trim(), r[yi]?.trim() || '', parseFloat(r[ri]) || 0, (r[ty] || '').trim().toLowerCase().startsWith('tv') ? 't' : 'm']).filter(r => r[0]);
 }
 const inMine = t => [...items.values()].some(i => norm(i.title) === norm(t));
 const avail = it => (it.type === 'game' && !gp) || it.where.some(k => subs().includes(k));
