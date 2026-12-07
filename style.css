@@ -247,3 +247,4 @@ details.done summary{cursor:pointer;font-weight:700;min-height:44px;display:flex
 .dadd2{position:absolute;right:8px;bottom:8px;display:flex;gap:6px}.dadd2 .dadd{position:static}.dadd.tog{background:#ffe3ec;color:#b0164f}body.tog .hero{background:linear-gradient(160deg,#ffe9f0,transparent 70%)}
 .dseen{bottom:auto;top:8px;left:auto;right:8px}
 @media(max-width:600px){.dadd2{left:5px;right:5px;bottom:5px;gap:4px}.dadd2 .dadd{flex:1;padding:0 4px}.dseen{top:5px;right:5px;font-size:11px}.tabs a{padding-inline:10px}}
+.tag.new{background:#e8253a;color:#fff}#waitShelf .poster{opacity:.85}

@@ -46,7 +46,9 @@ function poster(it, extra = '') {
   const c = SH[vis(it)] || SH.tv, u = safeUrl(it.img);
   const bg = u ? `background-image:url('${u}')` : `background:linear-gradient(150deg,${c[hash(it.id) % 3]},${c[(hash(it.id) + 1) % 3]})`;
   const dd = daysTo(it.due); let due = '';
-  if (it.status === 'paused') due = '<span class="tag">하다 말았음</span>';
+  const as = airState(it);
+  if (as) due = as.kind === 'new' ? `<span class="tag new">새 화 ${as.n}개</span>` : as.kind === 'newSeason' ? `<span class="tag new">시즌 ${as.s} 시작</span>` : `<span class="tag">${nextLabel(as.next)}</span>`;
+  else if (it.status === 'paused') due = '<span class="tag">하다 말았음</span>';
   else if (dd !== null && it.status !== 'done') due = dd < 0 ? '<span class="tag due">기한 지남</span>' : dd <= 30 ? `<span class="tag due">${dd === 0 ? '오늘까지' : 'D-' + dd}</span>` : '';
   const pl = it.pkg && /^[\w.]+$/.test(it.pkg) && isAndroid ? `<button class="plus" data-launch="${esc(it.pkg)}" aria-label="${esc(it.title)} 실행">▶ 실행</button>`
     : it.status === 'doing' && it.type === 'tv' ? `<button class="plus" data-plus="${esc(it.id)}" aria-label="${esc(it.title)} 다음 화 봤음">+1화</button>` : '';
@@ -56,6 +58,46 @@ function poster(it, extra = '') {
     <div style="${pl ? 'padding-right:64px' : ''}"><div class="ptitle">${esc(it.title)}</div>${it.prog && it.status === 'doing' ? `<span class="pprog">▶ ${esc(it.prog)}</span>` : ''}${it.why ? `<div class="pwhy">${esc(it.why)}</div>` : ''}</div>${pl}
   </div>`;
 }
+/* ---------- 매주 나오는 시리즈: TMDB 방영 정보로 '새 화 기다리는 중' 가려내기 ---------- */
+let air = (() => { try { return JSON.parse(localStorage.getItem('jjam-air') || '{}'); } catch (e) { return {}; } })();
+const isTmdbTv = i => i.type === 'tv' && i.ref?.src === 'tmdb' && i.ref.type === 'tv';
+// 내가 보는 시즌·화: 제목/진도의 "시즌 n", 진도의 마지막 숫자
+function myPos(it) {
+  const sm = (it.prog || '').match(/시즌\s*(\d+)/) || (it.title || '').match(/시즌\s*(\d+)\s*$/);
+  const season = it.ref?.season || (sm ? +sm[1] : 0);
+  const p = (it.prog || '').replace(/시즌\s*\d+/, ''), em = p.match(/(\d+)\s*화/) || p.match(/(\d+)(?!.*\d)/);
+  return { season, ep: em ? +em[1] : 0 };
+}
+// { kind: 'new', n } 새 화가 나와 있음 · { kind: 'wait', next } 다 따라잡고 다음 화 기다림 · { kind: 'newSeason', s } 새 시즌 시작
+function airState(it) {
+  if (it.status !== 'doing' || !isTmdbTv(it)) return null;
+  const a = air[it.ref.id]; if (!a?.last) return null;
+  const me = myPos(it), season = me.season || a.last.s;
+  if (a.last.s > season) return { kind: 'newSeason', s: a.last.s };
+  if (a.last.s < season) return a.next ? { kind: 'wait', next: a.next } : null;
+  if (!me.ep) return null;
+  if (me.ep < a.last.e) return { kind: 'new', n: a.last.e - me.ep };
+  return a.next || a.returning ? { kind: 'wait', next: a.next } : null;
+}
+const isWaiting = i => airState(i)?.kind === 'wait';
+const WD = '일월화수목금토';
+const nextLabel = n => { if (!n?.d) return '다음 화 미정'; const d = new Date(n.d + 'T00:00:00'); return `다음 화 ${d.getMonth() + 1}/${d.getDate()}(${WD[d.getDay()]})`; };
+let airBusy = false;
+async function loadAir() {
+  if (airBusy || !settings.tmdb) return; airBusy = true; let changed = false;
+  try {
+    const todo = [...items.values()].filter(i => i.status === 'doing' && isTmdbTv(i) && !(air[i.ref.id] && Date.now() - air[i.ref.id].t < 6 * 36e5));
+    await Promise.all(todo.slice(0, 20).map(async i => {
+      try {
+        const d = await tmdb(`/tv/${i.ref.id}?language=ko-KR`);
+        const L = d.last_episode_to_air, N = d.next_episode_to_air;
+        air[i.ref.id] = { t: Date.now(), last: L ? { s: L.season_number, e: L.episode_number, d: L.air_date } : null, next: N ? { s: N.season_number, e: N.episode_number, d: N.air_date } : null, returning: d.status === 'Returning Series' };
+        changed = true;
+      } catch (e) { }
+    }));
+  } finally { airBusy = false; }
+  if (changed) { try { localStorage.setItem('jjam-air', JSON.stringify(air)); } catch (e) { } render(); }
+}
 // 내 목록 / 같이 보는 목록: 항목의 list가 'together'면 같이 보는 목록에만 보임
 let curList = 'mine';
 const inView = i => (i.list === 'together') === (curList === 'together');
@@ -64,11 +106,11 @@ const LIST_NAME = { mine: '내 목록', together: '같이 보는 목록' };
 const live = () => viewItems().filter(i => i.status !== 'done');
 const urgency = it => { const d = daysTo(it.due); return d === null ? 9999 : d; };
 function score(it) {
-  let s = 0; if (it.status === 'doing') s += 30; if (it.status === 'paused') s -= 12; const d = daysTo(it.due); if (d !== null && d >= 0 && d <= 21) s += 22 - d;
+  let s = 0; if (it.status === 'doing') s += 30; if (it.status === 'paused') s -= 12; const ak = airState(it)?.kind; if (ak === 'new' || ak === 'newSeason') s += 8; const d = daysTo(it.due); if (d !== null && d >= 0 && d <= 21) s += 22 - d;
   return s + (hash(it.id + shuffle) % 13);
 }
 const inKind = i => K === 'all' || kindOf(i) === K;
-const fits = () => live().filter(i => inKind(i) && (G === 'all' || (i.genres || []).includes(G)));
+const fits = () => live().filter(i => !isWaiting(i) && inKind(i) && (G === 'all' || (i.genres || []).includes(G)));
 // 장르 버튼: 지금 고른 종류 안에서 내 목록에 실제로 있는 장르만, 많은 순
 function renderGenres() {
   const cnt = new Map(); for (const i of live().filter(inKind)) for (const g of i.genres || []) if (g !== KIND[K]) cnt.set(g, (cnt.get(g) || 0) + 1);
@@ -89,12 +131,16 @@ $('#doingKinds').addEventListener('click', e => { const b = e.target.closest('[d
 function renderShelf() {
   const all = live().filter(i => i.status === 'doing').sort((a, b) => (b.upd || 0) - (a.upd || 0));
   // 종류별로 나눠 보기: 실제로 있는 종류만 버튼으로
+  if (all.some(i => isTmdbTv(i) && !air[i.ref.id])) setTimeout(loadAir, 200); // 새로 하던 중이 된 시리즈의 방영 정보
   const kinds = ['drama', 'movie', 'game', 'mobile', 'act'].filter(k => all.some(i => kindOf(i) === k));
   if (dFilt !== 'all' && !kinds.includes(dFilt)) dFilt = 'all';
   $('#doingKinds').hidden = kinds.length < 2;
   $('#doingKinds').innerHTML = ['all', ...kinds].map(k => `<button class="chip" data-dk="${k}" aria-pressed="${k === dFilt}">${k === 'all' ? `전체 ${all.length}` : `${KIND[k]} ${all.filter(i => kindOf(i) === k).length}`}</button>`).join('');
-  const d = dFilt === 'all' ? all : all.filter(i => kindOf(i) === dFilt);
-  $('#doingSec').hidden = !all.length; $('#shelf').innerHTML = d.map(i => `<div>${poster(i)}</div>`).join('');
+  const d0 = dFilt === 'all' ? all : all.filter(i => kindOf(i) === dFilt);
+  const wait = d0.filter(isWaiting), d = d0.filter(i => !isWaiting(i)).sort((a, b) => (/new/i.test(airState(b)?.kind || '') ? 1 : 0) - (/new/i.test(airState(a)?.kind || '') ? 1 : 0));
+  $('#doingSec').hidden = !all.length; $('#shelf').innerHTML = d.length ? d.map(i => `<div>${poster(i)}</div>`).join('') : '<p class="mute">지금 볼 게 없어요. 새 화를 기다리는 중이에요.</p>';
+  $('#waitBox').hidden = !wait.length; $('#waitSum').textContent = `새 화 기다리는 중 ${wait.length}개`;
+  $('#waitShelf').innerHTML = wait.sort((a, b) => (airState(a).next?.d || '9') < (airState(b).next?.d || '9') ? -1 : 1).map(i => `<div>${poster(i)}</div>`).join('');
 }
 function renderWall() {
   const w = live().filter(i => i.status === 'want' && (filt === 'all' || kindOf(i) === filt) && (!q || norm(i.title + ' ' + (i.why || '')).includes(norm(q)) || norm(i.title).includes(norm(q).slice(0, Math.max(2, norm(q).length - 1)))));
@@ -139,7 +185,7 @@ function subscribe() {
       else if (p.new?.data) { const cur = items.get(p.new.id); if (!cur || (p.new.data.upd || 0) >= (cur.upd || 0)) items.set(p.new.id, { ...p.new.data, id: p.new.id }); }
       render(); saveCache();
     }).subscribe();
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) loadAll(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadAll(); loadAir(); } });
 }
 async function loadSettings() {
   const { data } = await sb.from('settings').select('*').eq('user_id', user.id).maybeSingle();
@@ -429,7 +475,7 @@ $('#toastAct').addEventListener('click', () => { tfn && tfn(); $('#toast').class
 /* ---------- tap / long-press ---------- */
 function cycle(id) {
   const it = items.get(id); if (!it) return; const prev = it.status, nx = NEXT[prev];
-  patch(id, { status: nx });
+  patch(id, { status: nx }); if (nx === 'doing') setTimeout(loadAir, 300);
   if (nx === 'done' && !it.rating) toast(`"${it.title.slice(0, 16)}" 다 했음 · 별점 줄까요?`, '★ 별점', () => openEdit(id), 6000);
   else toast(`"${it.title.slice(0, 16)}" → ${SL[nx]}`, '되돌리기', () => patch(id, { status: prev }));
 }
@@ -1245,7 +1291,7 @@ async function backfillGenres() {
 async function start() {
   $('#loginGate').hidden = true; $('#app').hidden = false;
   loadCache(); render(); status('불러오는 중…');
-  await Promise.all([loadAll(), loadSettings()]); subscribe();
+  await Promise.all([loadAll(), loadSettings()]); subscribe(); loadAir();
   if (location.hash === '#import') { location.hash = ''; await takeShared(); }
   // 공유 메뉴로 들어온 텍스트 (GET: ./?title=&text=&url=)
   const sp = new URLSearchParams(location.search);
