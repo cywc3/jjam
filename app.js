@@ -1002,6 +1002,9 @@ async function start() {
   loadCache(); render(); status('불러오는 중…');
   await Promise.all([loadAll(), loadSettings()]); subscribe();
   if (location.hash === '#import') { location.hash = ''; await takeShared(); }
+  // 공유 메뉴로 들어온 텍스트 (GET: ./?title=&text=&url=)
+  const sp = new URLSearchParams(location.search);
+  if (sp.has('text') || sp.has('title')) { const t = [sp.get('title'), sp.get('text'), sp.get('url')].filter(Boolean).join('\n'); history.replaceState(null, '', location.pathname); if (t) startImport(t); }
   route();
   setTimeout(backfillGenres, 1500);
   if (!settings.tmdb && !settings.rawg) toast('⚙ 설정에서 TMDB·RAWG 키를 넣으면 표지가 자동으로 들어가요', '설정 열기', () => $('#setBtn').click());
