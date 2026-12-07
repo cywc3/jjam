@@ -43,7 +43,7 @@
 
 <div id="app" hidden>
 <header class="band top wrap">
-  <div class="logo disp"><i></i>짬 나면</div>
+  <nav class="modes" aria-label="모드"><a href="#" class="mode logo disp" data-mode="jjam"><i></i>짬 나면</a><a href="#out" class="mode logo disp" data-mode="out"><i></i>같이 시간 나면</a></nav>
   <form class="add" id="addForm" autocomplete="off">
     <input id="addInput" placeholder="보고 싶은 거, 하고 싶은 거 — 제목만 쓰고 Enter" aria-label="빠른 추가" role="combobox" aria-controls="suggest" aria-autocomplete="list">
     <div class="suggest" id="suggest" role="listbox" hidden></div>
@@ -113,6 +113,37 @@
     </div>
   </section>
   <section class="band" style="padding-top:0"><div class="wrap" id="dLists"></div></section>
+</main>
+
+<main id="out" hidden>
+<section class="band hero ohero" aria-labelledby="h-out">
+  <div class="wrap">
+    <h1 id="h-out">같이 시간 나면,</h1>
+    <div class="cform">
+      <div class="q"><b>어디서?</b>
+        <span id="cAnchor" class="canchor"></span>
+        <span class="cwhere"><input id="cWhere" placeholder="동네·역·우리 목록의 장소" aria-label="코스 시작할 곳" autocomplete="off"><span class="suggest" id="cWhereSug" hidden></span></span>
+        <button class="chip" id="cHere" type="button">📍 내 위치</button>
+      </div>
+      <div class="q" id="cLen" role="group" aria-label="얼마나"><b>얼마나?</b><button class="chip" data-v="half" aria-pressed="true">반나절</button><button class="chip" data-v="full" aria-pressed="false">하루</button></div>
+      <div class="q" id="cAct" role="group" aria-label="뭐 하고 놀까"><b>뭐 하고?</b><button class="chip" data-v="any" aria-pressed="true">아무거나</button><button class="chip" data-v="trek" aria-pressed="false">트래킹</button><button class="chip" data-v="hike" aria-pressed="false">등산</button><button class="chip" data-v="shop" aria-pressed="false">쇼핑</button></div>
+      <button class="pick" id="cGo" type="button">코스 짜줘</button>
+    </div>
+    <div id="cOut" class="cout" aria-live="polite"></div>
+  </div>
+</section>
+
+<section class="band" aria-labelledby="h-places">
+  <div class="wrap">
+    <p class="owarn" id="oWarn" hidden>지금은 이 기기에만 저장돼요. Supabase SQL Editor에서 <code>supabase/schema.sql</code>을 한 번 더 실행하면 폰·PC가 같이 맞춰지고, 그동안 담은 것도 올라가요.</p>
+    <div class="head"><h2 id="h-places">같이 가고 싶은 곳</h2><button class="btn pri" id="oAdd">+ 담기</button></div>
+    <div class="filters" id="oFilters" style="margin-top:14px"></div>
+    <div class="ogrid" id="oGrid"></div>
+    <details class="done" id="oCourseBox" hidden><summary>저장한 코스</summary><ul class="clist" id="oCourses"></ul></details>
+    <details class="done" id="oSeenBox" hidden><summary id="oSeenSum">가봤던 곳</summary><div class="ogrid" id="oSeen"></div></details>
+    <p class="credit mute">장소 검색: 카카오맵 오픈 API · 지도 보기: 네이버 지도</p>
+  </div>
+</section>
 </main>
 </div>
 
@@ -185,6 +216,23 @@
     <p class="small" id="impGone" hidden></p>
     <div class="acts"><span></span><span class="r"><button type="button" class="btn" id="impClose">닫기</button><button type="button" class="btn pri" id="impGo" disabled>담기</button></span></div>
   </div>
+</div>
+
+
+<!-- 같이 갈 곳 담기·편집 -->
+<div class="dlg" id="oDlg" role="dialog" aria-modal="true" aria-labelledby="oDlgT">
+  <form class="sheet" id="oForm" autocomplete="off">
+    <h2 id="oDlgT">같이 갈 곳 담기</h2>
+    <div class="fld"><span>종류</span><div class="segs" id="oCat"><button type="button" class="chip" data-v="hike">⛰ 등산</button><button type="button" class="chip" data-v="trek">🥾 트래킹</button><button type="button" class="chip" data-v="shop">🛍 쇼핑</button><button type="button" class="chip" data-v="cafe">☕ 카페</button><button type="button" class="chip" data-v="food">🍽 맛집</button></div></div>
+    <div class="fld osrch"><span id="oTitleL">가게 이름</span><input id="oTitle" required maxlength="80"><span class="suggest" id="oTitleSug" hidden></span></div>
+    <div class="fld osrch" id="oLocBox" hidden><span>위치 <small class="mute">출발지·산 이름·공원 이름</small></span><input id="oLoc" placeholder="예: 북한산성 탐방지원센터"><span class="suggest" id="oLocSug" hidden></span></div>
+    <div class="oplace" id="oPlace"></div>
+    <div class="segs" id="oLinks" style="margin:-4px 0 14px"></div>
+    <label class="fld"><span>메모 <small class="mute">뭐가 끌렸는지, 누가 추천했는지</small></span><textarea id="oMemo"></textarea></label>
+    <label class="fld"><span>네이버 지도 공유 링크 <small class="mute">선택 · 정확한 가게로 바로 열려요</small></span><input id="oNaver" type="url" placeholder="https://naver.me/…"></label>
+    <label class="check"><input type="checkbox" id="oVisited"> 가봤어요</label>
+    <div class="acts"><button type="button" class="btn del" id="oDel">삭제</button><span class="r"><button type="button" class="btn" id="oCancel">닫기</button><button class="btn pri">저장</button></span></div>
+  </form>
 </div>
 
 <div class="toast" id="toast" role="status"><span id="toastMsg"></span><button id="toastAct" hidden></button></div>

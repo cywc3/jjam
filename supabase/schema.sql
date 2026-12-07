@@ -63,5 +63,25 @@ create policy "covers: delete own" on storage.objects
   for delete to authenticated
   using (bucket_id = 'covers' and (storage.foldername(name))[1] = auth.uid()::text);
 
+
+-- 5) 같이 시간 나면: 같이 갈 곳·저장한 코스 (항목 하나 = 행 하나, 내용은 JSON)
+--    group_id는 나중에 둘이 같이 쓰게 될 때를 위한 칸 (지금은 비워 둠, 본인 행만 접근)
+create table if not exists public.places (
+  id          text primary key,
+  user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  group_id    uuid,
+  data        jsonb not null,
+  updated_at  timestamptz not null default now()
+);
+create index if not exists places_user_idx on public.places(user_id);
+alter table public.places enable row level security;
+drop policy if exists "places: own rows" on public.places;
+create policy "places: own rows" on public.places
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+grant select, insert, update, delete on public.places to authenticated;
+do $$ begin
+  alter publication supabase_realtime add table public.places;
+exception when duplicate_object then null; end $$;
+
 -- 새 테이블을 API가 바로 인식하도록
 notify pgrst, 'reload schema';

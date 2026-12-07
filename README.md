@@ -11,6 +11,9 @@
 - **요즘 뜨는 것** 탭: TMDB 이번 주 화제·한국 OTT 인기 시리즈/영화, RAWG 요즘 뜨는 게임.
   내 구독(넷플릭스·디즈니+·쿠팡플레이 등)에서 볼 수 있으면 컬러, 아니면 회색. 어디서 볼 수 있는지 표시, `+ 담기`
 - **폰 게임 가져오기**: AppShelf 등으로 내보낸 앱 목록을 공유·붙여넣기·파일로 올리면 플레이스토어 정보로 게임만 골라 담기 (직접 설치한 APK 포함). 안드로이드에서 카드의 ▶ 실행으로 바로 열기
+- **같이 시간 나면** (위 로고 옆): 같이 갈 곳(등산·트래킹·쇼핑·카페·맛집)을 담고, 반나절·하루 코스로 묶기.
+  가게 이름으로 찾으면(카카오 장소 검색) 위치까지 저장, 카드마다 네이버 지도 버튼.
+  코스는 우리 목록에서 가까운 곳을 먼저 쓰고, 빈자리는 카카오에서 근처 카페·맛집 등을 추천 → `↻ 다른 곳`, `☆ 담기`, 코스 저장
 - PC·폰 실시간 동기화, 홈 화면 설치(PWA), JSON 백업
 
 ## 설정 순서
@@ -29,6 +32,12 @@ Supabase **Edge Functions → Deploy a new function → Via Editor** → 이름 
 `supabase/functions/gamepass/index.ts` 내용 붙여넣고 Deploy.
 브라우저에서 직접 못 부르는 공개 데이터만 대신 받아줘요. **Verify JWT는 끄기.**
 함수 주소 이름(slug)이 `gamepass`가 아니면 `config.js`의 `GAMEPASS_FN`을 그 이름으로 바꿔요.
+
+### 1-2. 카카오 장소 검색 (같이 시간 나면)
+1. developers.kakao.com → 앱 만들기 → **[카카오맵] 사용 설정 ON**
+2. **플랫폼 키 → JavaScript 키**의 JavaScript SDK 도메인에 `https://<github아이디>.github.io` 등록
+3. JavaScript 키를 `config.js`의 `KAKAO_JS_KEY`에 넣고 커밋 (도메인이 묶인 키라 공개돼도 괜찮아요)
+4. Supabase에서 `supabase/schema.sql`을 다시 Run (같이 갈 곳 `places` 테이블이 생겨요. 이미 있는 건 그대로 둬요)
 
 ### 2. GitHub Pages
 레포 **Settings → Pages → Build and deployment → Deploy from a branch → `main` / root** → Save.

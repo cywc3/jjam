@@ -1,5 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
-import * as CFG from './config.js'; // 없는 항목이 있어도 앱이 멈추지 않게 통째로 가져옴
+import * as CFG from './config.js';
+import { startOut, showOut } from './out.js'; // 없는 항목이 있어도 앱이 멈추지 않게 통째로 가져옴
 const { SUPABASE_URL, SUPABASE_KEY } = CFG, GAMEPASS_FN = CFG.GAMEPASS_FN || 'gamepass';
 
 const $ = s => document.querySelector(s);
@@ -1191,6 +1192,13 @@ $('#wFile').addEventListener('change', async e => {
 $('#wClear').addEventListener('click', async () => { watcha = null; wIdx = null; await saveSettings(true); syncWatchaNote(); toast('왓챠피디아 백업을 지웠어요'); if (dData) renderDiscover(); });
 document.addEventListener('click', e => { const b = e.target.closest('[data-dadd]'); if (b && !b.disabled) addFromDiscover(b.dataset.dadd, b.dataset.dlist || 'mine'); });
 function route() {
+  // 같이 시간 나면 (#out): 짬 나면의 탭·빠른 추가는 숨김
+  const out = location.hash.startsWith('#out');
+  document.body.classList.toggle('outmode', out); $('#out').hidden = !out;
+  document.querySelectorAll('.modes a').forEach(a => a.toggleAttribute('aria-current', a.dataset.mode === (out ? 'out' : 'jjam')));
+  document.querySelector('.modes a[aria-current]')?.setAttribute('aria-current', 'page');
+  document.title = out ? '같이 시간 나면' : '짬 나면';
+  if (out) { $('#mine').hidden = true; $('#discover').hidden = true; if (user) showOut(); return; }
   const disc = location.hash === '#discover', tog = location.hash === '#together';
   $('#mine').hidden = disc; $('#discover').hidden = !disc;
   if (!disc) { const nl = tog ? 'together' : 'mine'; if (nl !== curList) { curList = nl; K = 'all'; G = 'all'; } document.body.classList.toggle('tog', tog); $('#h-now').textContent = tog ? '같이 짬이 났다면,' : '지금 짬이 났다면,'; render(); }
@@ -1343,6 +1351,7 @@ async function start() {
   $('#loginGate').hidden = true; $('#app').hidden = false;
   loadCache(); render(); status('불러오는 중…');
   await Promise.all([loadAll(), loadSettings()]); subscribe(); loadAir();
+  startOut(sb, user, toast);
   if (location.hash === '#import') { location.hash = ''; await takeShared(); }
   // 공유 메뉴로 들어온 텍스트 (GET: ./?title=&text=&url=)
   const sp = new URLSearchParams(location.search);
