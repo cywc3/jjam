@@ -337,12 +337,16 @@ async function shrink(file) {
     return await new Promise(r => c.toBlob(b => r(b || file), 'image/jpeg', .85));
   } catch (e) { return file; }
 }
-async function setImage(id, file) {
+async function setImage(id, file, bufP) {
   if (!file || !/^image\//.test(file.type)) return toast('이미지 파일이 아니에요');
-  if (editId === id) { try { $('#fPrev').style.backgroundImage = `url('${URL.createObjectURL(file)}')`; } catch (e) { } }
+  // 안드로이드에서 붙여넣은 이미지는 잠깐만 읽을 수 있어서 먼저 메모리로 복사
+  let mem;
+  try { mem = new Blob([await (bufP || file.arrayBuffer())], { type: file.type }); }
+  catch (e) { return toast('붙여넣은 이미지를 읽지 못했어요. 이미지를 갤러리에 저장한 뒤 "사진 고르기"로 골라 주세요', null, null, 10000); }
+  if (editId === id) { try { $('#fPrev').style.backgroundImage = `url('${URL.createObjectURL(mem)}')`; } catch (e) { } }
   toast('올리는 중…', null, null, 25000);
   try {
-    const blob = await shrink(file), ext = blob.type === 'image/png' ? 'png' : 'jpg';
+    const blob = await shrink(mem), ext = blob.type === 'image/png' ? 'png' : 'jpg';
     const path = `${user.id}/${id}-${Date.now()}.${ext}`;
     const up = sb.storage.from('covers').upload(path, blob, { contentType: blob.type || 'image/jpeg', upsert: false, cacheControl: '31536000' });
     const { error } = await Promise.race([up, new Promise(r => setTimeout(() => r({ error: { message: '20초 안에 응답이 없어요 (네트워크 확인)' } }), 20000))]);
@@ -486,18 +490,28 @@ $('#cancelBtn').addEventListener('click', close);
 $('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg') close(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (editId) close(); $('#setDlg').classList.remove('on'); } });
 $('#pasteZone').addEventListener('paste', e => {
-  e.preventDefault();
   const f = [...(e.clipboardData?.files || [])].find(f => /^image\//.test(f.type)) || [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'))?.getAsFile();
-  if (f && editId) return setImage(editId, f);
-  const u = safeUrl((e.clipboardData?.getData('text') || '').trim());
-  if (u && editId) { patch(editId, { img: u }); toast('이미지 주소로 표지를 넣었어요'); } else toast('이미지를 복사해서 붙여넣어 주세요');
+  if (f && editId) { e.preventDefault(); const bufP = f.arrayBuffer(); return setImage(editId, f, bufP); }
+  const html = e.clipboardData?.getData('text/html') || '', txt = (e.clipboardData?.getData('text') || '').trim();
+  const src = (html.match(/<img[^>]+src="([^"]+)"/i) || [])[1] || txt;
+  if (src && editId) { e.preventDefault(); return useImageSrc(editId, src.replace(/&amp;/g, '&')); }
+  // 그 밖에는 붙여넣기를 그대로 두고, 칸에 들어온 이미지를 확인
+  setTimeout(() => { const img = $('#pasteZone img'); resetPasteZone(); if (img && editId) useImageSrc(editId, img.getAttribute('src') || ''); else if (editId) toast('이미지를 복사해서 붙여넣어 주세요'); }, 80);
 });
+const PZ = $('#pasteZone').innerHTML;
+function resetPasteZone() { $('#pasteZone').innerHTML = PZ; }
+// data: 이미지는 파일로 바꿔 올리고, https 주소는 그대로 표지로
+async function useImageSrc(id, src) {
+  if (/^data:image\//.test(src)) { try { const b = await (await fetch(src)).blob(); return setImage(id, new File([b], 'paste', { type: b.type })); } catch (e) { return toast('이미지를 읽지 못했어요'); } }
+  const u = safeUrl(src); if (u) { await patch(id, { img: u }); return toast('이미지 주소로 표지를 넣었어요'); }
+  toast('이미지를 복사해서 붙여넣어 주세요');
+}
 $('#pasteZone').addEventListener('beforeinput', e => { if (e.inputType !== 'insertFromPaste') e.preventDefault(); });
-$('#fFile').addEventListener('change', e => { const f = e.target.files[0]; if (f && editId) setImage(editId, f); e.target.value = ''; });
+$('#fFile').addEventListener('change', e => { const f = e.target.files[0]; if (f && editId) setImage(editId, f, f.arrayBuffer()); e.target.value = ''; });
 $('#fNoImg').addEventListener('click', () => editId && patch(editId, { img: '' }));
 document.addEventListener('paste', e => {
   if (!editId || e.target.closest?.('#pasteZone') || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
-  const f = [...(e.clipboardData?.files || [])].find(f => /^image\//.test(f.type)); if (f) { e.preventDefault(); setImage(editId, f); }
+  const f = [...(e.clipboardData?.files || [])].find(f => /^image\//.test(f.type)); if (f) { e.preventDefault(); setImage(editId, f, f.arrayBuffer()); }
 });
 form.addEventListener('submit', e => {
   e.preventDefault(); const it = items.get(editId); if (!it) return close();
