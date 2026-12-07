@@ -40,8 +40,9 @@ const newId = () => 'i' + Date.now().toString(36) + Math.random().toString(36).s
 /* ---------- render ---------- */
 const vis = it => kindOf(it) === 'mobile' ? 'mobile' : it.type; // 색·아이콘 구분용
 function poster(it, extra = '') {
-  const c = SH[vis(it)] || SH.tv, u = safeUrl(it.img);
-  const bg = u ? `background-image:url('${u}')` : `background:linear-gradient(150deg,${c[hash(it.id) % 3]},${c[(hash(it.id) + 1) % 3]})`;
+  const c = SH[vis(it)] || SH.tv, u = safeUrl(it.img), u2 = safeUrl(it.img2);
+  // img2: 원본 이미지가 막히면 아래 층의 작은 사본이 보이도록
+  const bg = u ? `background-image:url('${u}')${u2 ? `,url('${u2}')` : ''}` : `background:linear-gradient(150deg,${c[hash(it.id) % 3]},${c[(hash(it.id) + 1) % 3]})`;
   const dd = daysTo(it.due); let due = '';
   if (dd !== null && it.status !== 'done') due = dd < 0 ? '<span class="tag due">기한 지남</span>' : dd <= 30 ? `<span class="tag due">${dd === 0 ? '오늘까지' : 'D-' + dd}</span>` : '';
   const pl = it.pkg && /^[\w.]+$/.test(it.pkg) && isAndroid ? `<button class="plus" data-launch="${esc(it.pkg)}" aria-label="${esc(it.title)} 실행">▶ 실행</button>`
@@ -124,14 +125,14 @@ function subscribe() {
 async function loadSettings() {
   const { data } = await sb.from('settings').select('*').eq('user_id', user.id).maybeSingle();
   let localSubs = null; try { localSubs = JSON.parse(localStorage.getItem('jjam-subs') || 'null'); } catch (e) { }
-  if (data) settings = { tmdb: data.tmdb_token || '', rawg: data.rawg_key || '', auto: data.auto_fill !== false, subs: data.prefs?.subs || localSubs || null };
+  if (data) settings = { tmdb: data.tmdb_token || '', rawg: data.rawg_key || '', auto: data.auto_fill !== false, subs: data.prefs?.subs || localSubs || null, kakao: data.prefs?.kakao || '' };
   else settings.subs = localSubs;
 }
 // quiet: 구독 칩처럼 자주 바뀌는 저장은 알림 없이
 async function saveSettings(quiet) {
   try { localStorage.setItem('jjam-subs', JSON.stringify(settings.subs || null)); } catch (e) { }
   const row = { user_id: user.id, tmdb_token: settings.tmdb, rawg_key: settings.rawg, auto_fill: settings.auto };
-  let { error } = await sb.from('settings').upsert({ ...row, prefs: { subs: settings.subs } });
+  let { error } = await sb.from('settings').upsert({ ...row, prefs: { subs: settings.subs, kakao: settings.kakao || '' } });
   if (error && /prefs/.test(error.message)) {
     ({ error } = await sb.from('settings').upsert(row));
     if (!error && !quiet) toast('저장했어요. 구독 선택을 다른 기기와 맞추려면 SQL 한 줄이 필요해요 (README 참고)');
@@ -249,7 +250,20 @@ async function searchWiki(query) {
   const [ko, en] = await Promise.all([one('ko', query).catch(() => []), one('en', enQ).catch(() => [])]);
   const seen = new Set(); return [...ko, ...en].filter(x => !seen.has(x.img) && seen.add(x.img)).slice(0, 12);
 }
-const SEARCH = { tv: searchTV, game: searchRAWG, mobile: searchApps, wiki: searchWiki, act: searchPhotos };
+// 다음(카카오) 이미지 검색 — 한국어 이름에 강함. 키는 설정에 저장
+async function searchImages(query) {
+  if (!settings.kakao) throw new Error('⚙ 설정에서 카카오 REST API 키를 넣으면 이미지 검색이 돼요');
+  const r = await fetch(`https://dapi.kakao.com/v2/search/image?query=${encodeURIComponent(query)}&size=24`, { headers: { Authorization: 'KakaoAK ' + settings.kakao } });
+  if (r.status === 401 || r.status === 403) throw new Error('카카오 키가 맞지 않아요 (REST API 키인지, 앱 설정에서 다음 검색이 켜져 있는지 확인)');
+  if (!r.ok) throw new Error('이미지 검색 오류 ' + r.status);
+  const j = await r.json();
+  return (j.documents || []).filter(d => safeUrl(d.thumbnail_url) && d.width >= 120 && d.height >= 120).slice(0, 18).map(d => {
+    const big = /^https:/.test(d.image_url) ? d.image_url : '';
+    return { img: big || d.thumbnail_url, img2: big ? d.thumbnail_url : '', thumb: d.thumbnail_url, name: d.display_sitename || '이미지', sub: `${d.width}×${d.height}`, sq: Math.abs(d.width / d.height - 1) < 0.25, meta: {} };
+  });
+}
+const IMG_HINT = { mobile: '게임 아이콘', game: '게임', drama: '포스터', movie: '포스터', act: '' };
+const SEARCH = { img: q => searchImages(q + ' ' + (IMG_HINT[ev?.kind] || '')), tv: searchTV, game: searchRAWG, mobile: searchApps, wiki: searchWiki, act: searchPhotos };
 
 let lastResults = [];
 async function runPicker() {
@@ -257,7 +271,7 @@ async function runPicker() {
   const g = $('#pgrid'); g.innerHTML = '<p class="msg">찾는 중…</p>';
   try {
     lastResults = await SEARCH[pSrc](query);
-    g.innerHTML = lastResults.length ? lastResults.map((x, i) => `<button type="button" class="${x.wide ? 'wide' : pSrc === 'mobile' ? 'sq' : ''}" data-pick="${i}"><img src="${esc(safeUrl(x.thumb))}" alt="" loading="lazy"><small>${esc(x.name)}${x.sub ? ' · ' + esc(x.sub) : ''}</small></button>`).join('')
+    g.innerHTML = lastResults.length ? lastResults.map((x, i) => `<button type="button" class="${x.wide ? 'wide' : pSrc === 'mobile' || x.sq ? 'sq' : ''}" data-pick="${i}"><img src="${esc(safeUrl(x.thumb))}" alt="" loading="lazy"><small>${esc(x.name)}${x.sub ? ' · ' + esc(x.sub) : ''}</small></button>`).join('')
       : '<p class="msg">결과가 없어요. 검색어를 바꿔 보세요 (영문 제목도 잘 돼요).</p>';
   } catch (e) { g.innerHTML = `<p class="msg">${esc(e.message)}</p>`; }
 }
@@ -265,7 +279,7 @@ async function runPicker() {
 // 직접 쓴 소개(whyAuto=false)나 직접 고른 시간·에너지(metaAuto=false)는 건드리지 않음.
 async function applyPick(id, x) {
   const it = items.get(id); if (!it || !safeUrl(x.img)) return;
-  const m = x.meta || {}, ch = { img: x.img };
+  const m = x.meta || {}, ch = { img: x.img, img2: safeUrl(x.img2) || '' };
   if (m.why && (!it.why || it.whyAuto !== false)) { ch.why = m.why; ch.whyAuto = true; }
   if (it.metaAuto !== false) {
     if (m.type) ch.type = m.type; if (m.sub) ch.sub = m.sub; if (m.time) ch.time = m.time; if (m.energy) ch.energy = m.energy;
@@ -276,8 +290,25 @@ async function applyPick(id, x) {
   await patch(id, ch);
   if (editId === id) { fillForm(items.get(id), true); if (ch.title) $('#fTitle').value = ch.title; }
 }
+// 모바일 게임 표지 자동: 앱스토어에서 이름이 비슷한 게 있으면 그걸, 없으면 다음 이미지 검색 첫 결과
+async function autoCover(id, quiet) {
+  const it = items.get(id); if (!it) return false;
+  const name = it.pkg ? cleanName(it.title, it.pkg) : it.title;
+  try {
+    const a = (await searchApps(name)).find(x => similar(x.name, name) >= 0.5);
+    if (a) { await applyPick(id, { ...a, meta: { ...a.meta, setTitle: false } }); return true; }
+  } catch (e) { }
+  if (!settings.kakao) return false;
+  try {
+    const r = await searchImages(name + ' 게임');
+    const x = r.find(x => x.sq) || r[0]; if (!x) return false;
+    await patch(id, { img: x.img, img2: x.img2 || '' }); if (!quiet) toast('표지 넣었어요', '다른 표지', () => openEdit(id, true));
+    return true;
+  } catch (e) { if (!quiet) toast(e.message); return false; }
+}
 async function autoFill(id) {
   const it = items.get(id); if (!it || !settings.auto) return;
+  if (kindOf(it) === 'mobile') { if (!(await autoCover(id)) && !settings.kakao) toast('⚙ 설정에 카카오 키를 넣으면 모바일 게임 표지를 자동으로 찾아요', '설정 열기', () => $('#setBtn').click()); return; }
   const fn = SEARCH[kindOf(it) === 'mobile' ? 'mobile' : it.type]; if (it.type === 'act') return;
   try {
     const r = await fn(it.title), x = r[0]; if (!x) return toast(`"${it.title.slice(0, 16)}"에 맞는 작품을 못 찾았어요`, '직접 찾기', () => openEdit(id, true));
@@ -352,7 +383,7 @@ async function setImage(id, file, bufP) {
     const { error } = await Promise.race([up, new Promise(r => setTimeout(() => r({ error: { message: '20초 안에 응답이 없어요 (네트워크 확인)' } }), 20000))]);
     if (error) throw error;
     const { data } = sb.storage.from('covers').getPublicUrl(path);
-    await patch(id, { img: data.publicUrl }); toast('표지를 넣었어요');
+    await patch(id, { img: data.publicUrl, img2: '' }); toast('표지를 넣었어요');
   } catch (e) {
     console.error('[짬 나면] 표지 올리기 실패', e);
     const m = e?.message || String(e);
@@ -460,8 +491,8 @@ function syncFind() {
 $('#pq').addEventListener('input', syncFind);
 $('#pq').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); runPicker(); } });
 function syncPrev() {
-  const it = items.get(editId); if (!it) return; const u = safeUrl(it.img);
-  $('#fPrev').style.backgroundImage = u ? `url('${u}')` : ''; $('#fPrev').style.backgroundColor = u ? '' : (SH[it.type] || SH.tv)[0];
+  const it = items.get(editId); if (!it) return; const u = safeUrl(it.img), u2 = safeUrl(it.img2);
+  $('#fPrev').style.backgroundImage = u ? `url('${u}')${u2 ? `,url('${u2}')` : ''}` : ''; $('#fPrev').style.backgroundColor = u ? '' : (SH[it.type] || SH.tv)[0];
 }
 // 편집 창 칸 채우기. metaOnly면 표지 선택으로 바뀐 소개·종류·시간·에너지만 갱신
 function drawFormGenres() {
@@ -479,7 +510,7 @@ function fillForm(it, metaOnly) {
 function openEdit(id, focusPicker) {
   const it = items.get(id); if (!it) return; editId = id;
   fillForm(it);
-  pSrc = kindOf(it) === 'mobile' ? 'mobile' : it.type; $('#pq').value = pSrc === 'mobile' && it.pkg ? cleanName(it.title, it.pkg) : it.title; seg($('#pSrc'), pSrc, 'data-s');
+  pSrc = kindOf(it) === 'mobile' ? (settings.kakao ? 'img' : 'mobile') : it.type; $('#pq').value = pSrc === 'mobile' && it.pkg ? cleanName(it.title, it.pkg) : it.title; seg($('#pSrc'), pSrc, 'data-s');
   syncFind(); $('#pgrid').innerHTML = ''; lastResults = [];
   syncPrev(); $('#delBtn').textContent = '삭제'; $('#delBtn').dataset.sure = '';
   $('#dlg').classList.add('on');
@@ -503,7 +534,7 @@ function resetPasteZone() { $('#pasteZone').innerHTML = PZ; }
 // data: 이미지는 파일로 바꿔 올리고, https 주소는 그대로 표지로
 async function useImageSrc(id, src) {
   if (/^data:image\//.test(src)) { try { const b = await (await fetch(src)).blob(); return setImage(id, new File([b], 'paste', { type: b.type })); } catch (e) { return toast('이미지를 읽지 못했어요'); } }
-  const u = safeUrl(src); if (u) { await patch(id, { img: u }); return toast('이미지 주소로 표지를 넣었어요'); }
+  const u = safeUrl(src); if (u) { await patch(id, { img: u, img2: '' }); return toast('이미지 주소로 표지를 넣었어요'); }
   toast('이미지를 복사해서 붙여넣어 주세요');
 }
 $('#pasteZone').addEventListener('beforeinput', e => { if (e.inputType !== 'insertFromPaste') e.preventDefault(); });
@@ -529,14 +560,14 @@ $('#delBtn').addEventListener('click', e => {
 
 /* ---------- settings dialog ---------- */
 $('#setBtn').addEventListener('click', () => {
-  $('#sTmdb').value = settings.tmdb; $('#sRawg').value = settings.rawg; $('#sAuto').checked = settings.auto;
+  $('#sTmdb').value = settings.tmdb; $('#sRawg').value = settings.rawg; $('#sAuto').checked = settings.auto; $('#sKakao').value = settings.kakao || '';
   $('#who').textContent = user?.email ? `${user.email}로 로그인됨` : ''; $('#setDlg').classList.add('on');
 });
 $('#setClose').addEventListener('click', () => $('#setDlg').classList.remove('on'));
 $('#setDlg').addEventListener('click', e => { if (e.target.id === 'setDlg') $('#setDlg').classList.remove('on'); });
 $('#setForm').addEventListener('submit', async e => {
-  e.preventDefault(); settings = { ...settings, tmdb: $('#sTmdb').value.trim(), rawg: $('#sRawg').value.trim(), auto: $('#sAuto').checked }; dData = null; for (const k in secP) delete secP[k];
-  await saveSettings(); $('#setDlg').classList.remove('on');
+  e.preventDefault(); settings = { ...settings, tmdb: $('#sTmdb').value.trim(), rawg: $('#sRawg').value.trim(), auto: $('#sAuto').checked, kakao: $('#sKakao').value.trim() }; dData = null; for (const k in secP) delete secP[k];
+  await saveSettings(); $('#setDlg').classList.remove('on'); coverBackfill();
 });
 $('#logoutBtn').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
 $('#expBtn').addEventListener('click', () => {
@@ -1049,7 +1080,21 @@ $('#impGo').addEventListener('click', async () => {
   if (!imp) return; const pick = imp.rows.filter(r => r.pick && !r.had); let k = 0;
   for (const r of pick) await put({ id: newId(), title: r.name, type: 'game', sub: 'mobile', pkg: r.pkg, img: r.icon, genres: PLAY_G[r.cat] ? [PLAY_G[r.cat]] : [], status: 'want', why: '내 폰에 설치된 게임', whyAuto: true, metaAuto: true, time: 1, energy: 1, prog: '', due: '', created: Date.now() - k++ });
   $('#impDlg').classList.remove('on'); toast(`모바일 게임 ${pick.length}개를 담았어요`);
+  coverBackfill();
 });
+/* ---------- 표지 없는 모바일 게임: 조용히 표지 찾아 넣기 ---------- */
+let cbRunning = false;
+async function coverBackfill() {
+  if (cbRunning) return; cbRunning = true; let n = 0;
+  try {
+    const todo = [...items.values()].filter(i => kindOf(i) === 'mobile' && !safeUrl(i.img) && !i.noCover).slice(0, 30);
+    for (const it of todo) {
+      if (await autoCover(it.id, true)) n++; else if (settings.kakao) await patch(it.id, { noCover: true });
+      await new Promise(r => setTimeout(r, 200));
+    }
+  } finally { cbRunning = false; }
+  if (n) toast(`표지 없던 모바일 게임 ${n}개에 표지를 넣었어요`);
+}
 // 안드로이드 공유로 들어온 목록 (서비스워커가 잠깐 보관해 둠)
 async function takeShared() {
   try {
@@ -1086,7 +1131,7 @@ async function start() {
   const sp = new URLSearchParams(location.search);
   if (sp.has('text') || sp.has('title')) { const t = [sp.get('title'), sp.get('text'), sp.get('url')].filter(Boolean).join('\n'); history.replaceState(null, '', location.pathname); if (t) startImport(t); }
   route();
-  setTimeout(backfillGenres, 1500);
+  setTimeout(backfillGenres, 1500); setTimeout(coverBackfill, 2500);
   if (!settings.tmdb && !settings.rawg) toast('⚙ 설정에서 TMDB·RAWG 키를 넣으면 표지가 자동으로 들어가요', '설정 열기', () => $('#setBtn').click());
 }
 (async () => {

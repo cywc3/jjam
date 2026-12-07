@@ -48,3 +48,10 @@ Supabase **Edge Functions → Deploy a new function → Via Editor** → 이름 
 | `config.js` | Supabase URL·공개 키 |
 | `sw.js` / `manifest.webmanifest` | 오프라인 껍데기, 홈 화면 설치 |
 | `supabase/schema.sql` | 테이블·권한·저장소 |
+
+## 이미지 검색 (선택, 카카오 키)
+모바일 게임처럼 앱스토어·위키에 없는 표지를 자동으로 찾을 때 씁니다.
+1. https://developers.kakao.com → 로그인 → **내 애플리케이션 → 애플리케이션 추가하기** (이름 아무거나)
+2. 만든 앱 → **앱 키**에서 **REST API 키** 복사
+3. 앱의 **제품 설정 → 다음 검색**(또는 "Daum 검색")이 꺼져 있으면 켜기
+4. 짬 나면 ⚙ 설정 → **카카오 REST API 키**에 붙여넣고 저장 → 표지 없는 모바일 게임에 자동으로 표지가 들어갑니다
