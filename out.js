@@ -329,18 +329,27 @@ async function applyNaver(text) {
   return true;
 }
 // 같은 장소 이름이 네이버·카카오에서 다를 때: 네이버 지도 앱 공유 → 짬 나면으로 들어온 경우
-export function openNaverShare(text) {
+// 이미 담아 둔 장소와 같은 곳인지: 주소가 같거나, 이름이 같거나, 좌표가 80m 안
+const addrKey = a => (a || '').replace(/^(\S+)/, w => SIDO[w] || w).replace(/\s+/g, '');
+function sameAs(n, x) {
+  const L = list();
+  return (n.addr && L.find(p => p.place && [p.place.addr, p.place.jibun].some(a => a && addrKey(a) === addrKey(n.addr))))
+    || (n.name && L.find(p => [p.title, p.place?.name].some(t => t && tnorm(t) === tnorm(n.name))))
+    || (x?.lat && L.filter(p => p.place?.lat).map(p => ({ p, d: dist(x, p.place) })).filter(o => o.d < 80).sort((a, b) => a.d - b.d)[0]?.p) || null;
+}
+function attachNaver(old, n, text) {
+  const p = { ...old, naver: n.url };
+  if (!old.place?.lat && n.x) p.place = { name: n.name || n.x.name, addr: n.x.addr || n.addr, jibun: n.x.jibun, lat: n.x.lat, lng: n.x.lng, kakao: n.x.kakao, kid: n.x.kid };
+  put(p);
+  toast(`‘${old.title}’에 네이버 지도 링크를 붙였어요`, '새로 담기로', () => { put(old); openEdit(); applyNaver(text); }, 8000);
+}
+// 네이버 지도 앱에서 '공유 → 짬 나면': 방금 지도를 열었던 항목이나 이미 담아 둔 같은 장소면 그 항목에 링크만 붙이고, 아니면 새로 담기
+export async function openNaverShare(text) {
   if (!ready || !isNaverShare(text)) return false;
-  // 방금 이 앱에서 네이버 지도를 열었던 항목이 있으면 그 항목에 링크만 붙임 (제목·위치·코스 정보는 그대로)
-  const id = waitingFor(); localStorage.removeItem(NVWAIT);
-  if (id) {
-    const old = places.get(id), n = parseNaver(text);
-    const p = { ...old, naver: n.url };
-    put(p);
-    toast(`‘${old.title}’에 네이버 지도 링크를 붙였어요`, '새로 담기로', () => { put(old); openEdit(); applyNaver(text); }, 8000);
-    if (!old.place?.lat) matchNaver(n).then(x => { if (x) put({ ...places.get(id), place: { name: n.name || x.name, addr: x.addr || n.addr, jibun: x.jibun, lat: x.lat, lng: x.lng, kakao: x.kakao, kid: x.kid } }); }).catch(() => { });
-    return true;
-  }
+  const n = parseNaver(text), wid = waitingFor(); localStorage.removeItem(NVWAIT);
+  let hit = wid ? places.get(wid) : sameAs(n);
+  if (!hit) { n.x = await matchNaver(n).catch(() => null); hit = sameAs({}, n.x); }
+  if (hit) { if (!n.x && !hit.place?.lat) n.x = await matchNaver(n).catch(() => null); attachNaver(hit, n, text); return true; }
   openEdit(); applyNaver(text); return true;
 }
 const closeEdit = () => { $('#oDlg').classList.remove('on'); edit = null; };

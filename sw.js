@@ -1,5 +1,5 @@
 // 앱 껍데기만 캐시 (데이터·API 요청은 항상 네트워크)
-const CACHE = 'jjam-v10';
+const CACHE = 'jjam-v11';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'out.js', 'config.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });
