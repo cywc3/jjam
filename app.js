@@ -59,7 +59,7 @@ function poster(it, extra = '') {
   </div>`;
 }
 /* ---------- 매주 나오는 시리즈: TMDB 방영 정보로 '새 화 기다리는 중' 가려내기 ---------- */
-let air = (() => { try { return JSON.parse(localStorage.getItem('jjam-air3') || '{}'); } catch (e) { return {}; } })();
+let air = (() => { try { return JSON.parse(localStorage.getItem('jjam-air4') || '{}'); } catch (e) { return {}; } })();
 const isTmdbTv = i => i.type === 'tv' && i.ref?.src === 'tmdb' && i.ref.type === 'tv';
 // 내가 보는 시즌·화: 제목/진도의 "시즌 n", 진도의 마지막 숫자
 function myPos(it) {
@@ -88,10 +88,19 @@ const isWaiting = i => airState(i)?.kind === 'wait';
 const WD = '일월화수목금토';
 const nextLabel = n => { if (!n?.d) return '다음 화 미정'; const d = new Date(n.d + 'T00:00:00'); return `다음 화 ${d.getMonth() + 1}/${d.getDate()}(${WD[d.getDay()]})${n.guess ? '쯤' : ''}`; };
 // TVmaze: 무료·키 없음. TMDB가 알려준 TheTVDB/IMDb 번호로 같은 작품을 찾음
-async function tvmaze(ext) {
-  const q = ext?.tvdb_id ? `thetvdb=${ext.tvdb_id}` : ext?.imdb_id ? `imdb=${ext.imdb_id}` : ''; if (!q) return null;
-  const r = await fetch(`https://api.tvmaze.com/lookup/shows?${q}`); if (!r.ok) return null;
-  const sh = await r.json();
+// 번호가 없으면 영어 제목으로 찾되, 한국 방송이고 제목이 거의 같은 것만 (한글 검색은 TVmaze가 약함)
+async function tvmaze(ext, enName) {
+  let sh = null;
+  for (const q of [ext?.tvdb_id && `thetvdb=${ext.tvdb_id}`, ext?.imdb_id && `imdb=${ext.imdb_id}`].filter(Boolean)) {
+    const r = await fetch(`https://api.tvmaze.com/lookup/shows?${q}`); if (r.ok) { sh = await r.json(); break; }
+  }
+  if (!sh && enName) {
+    const r = await fetch(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(enName)}`);
+    const list = r.ok ? await r.json() : [];
+    sh = list.map(x => x.show).find(x => (x.network?.country?.code || x.webChannel?.country?.code) === 'KR' && norm(x.name) === norm(enName))
+      || list.map(x => x.show).find(x => (x.network?.country?.code || x.webChannel?.country?.code) === 'KR' && similar(x.name, enName) >= 0.7) || null;
+  }
+  if (!sh) return null;
   const r2 = await fetch(`https://api.tvmaze.com/shows/${sh.id}?embed[]=nextepisode&embed[]=previousepisode`); if (!r2.ok) return null;
   const j = await r2.json();
   return { status: j.status, next: j._embedded?.nextepisode, prev: j._embedded?.previousepisode };
@@ -103,9 +112,10 @@ async function loadAir() {
     const todo = [...items.values()].filter(i => i.status === 'doing' && isTmdbTv(i) && !(air[i.ref.id] && Date.now() - air[i.ref.id].t < 6 * 36e5));
     await Promise.all(todo.slice(0, 20).map(async i => {
       try {
-        const d = await tmdb(`/tv/${i.ref.id}?language=ko-KR&append_to_response=external_ids`);
+        const d = await tmdb(`/tv/${i.ref.id}?language=ko-KR&append_to_response=external_ids,translations`);
         const L = d.last_episode_to_air, N = d.next_episode_to_air;
-        const tm = await tvmaze(d.external_ids).catch(() => null);
+        const en = (d.translations?.translations || []).find(t => t.iso_639_1 === 'en')?.data?.name || (/^[\x00-\x7F]+$/.test(d.original_name || '') ? d.original_name : '');
+        const tm = await tvmaze(d.external_ids, en).catch(() => null);
         const sc = L && (d.seasons || []).find(x => x.season_number === L.season_number)?.episode_count;
         air[i.ref.id] = { t: Date.now(), last: L ? { s: L.season_number, e: L.episode_number, d: L.air_date, of: sc || 0 } : null, next: N ? { s: N.season_number, e: N.episode_number, d: N.air_date } : null, returning: d.status === 'Returning Series' || d.status === 'In Production', status: d.status, name: d.name };
         // TMDB에 다음 화가 없으면 TVmaze의 방송 일정으로 채움 (한국 예능은 TVmaze가 더 꼼꼼한 편)
@@ -120,7 +130,7 @@ async function loadAir() {
       } catch (e) { }
     }));
   } finally { airBusy = false; }
-  if (changed) { try { localStorage.setItem('jjam-air3', JSON.stringify(air)); } catch (e) { } render(); if (editId && items.get(editId)) airNote(items.get(editId)); }
+  if (changed) { try { localStorage.setItem('jjam-air4', JSON.stringify(air)); } catch (e) { } render(); if (editId && items.get(editId)) airNote(items.get(editId)); }
 }
 // 내 목록 / 같이 보는 목록: 항목의 list가 'together'면 같이 보는 목록에만 보임
 let curList = 'mine';
@@ -587,7 +597,7 @@ function airNote(it) {
   if (!a) { el.textContent = 'TMDB 방영 정보를 불러오는 중…'; if (it.status === 'doing') setTimeout(loadAir, 100); return; }
   if (!a.last) { el.textContent = 'TMDB에 방영된 회차 정보가 아직 없어요.'; return; }
   const me = myPos(it);
-  el.textContent = `TMDB: 시즌 ${a.last.s} · ${a.last.e}화까지 방영${a.last.of ? `(전 ${a.last.of}화)` : ''} · 마지막 ${a.last.d || '?'} · ${a.next ? nextLabel(a.next) + (a.next.src ? `(${a.next.src})` : '') : '다음 화 정보 없음'}${a.tm ? ' · TVmaze 연결됨' : ''} · ${a.returning ? '방영 중' : a.status === 'Ended' ? '종영' : a.status || ''} / 내 진도: ${me.season ? `시즌 ${me.season} ` : ''}${me.ep ? me.ep + '화' : '숫자 없음'}`;
+  el.textContent = `TMDB: 시즌 ${a.last.s} · ${a.last.e}화까지 방영${a.last.of ? `(전 ${a.last.of}화)` : ''} · 마지막 ${a.last.d || '?'} · ${a.next ? nextLabel(a.next) + (a.next.src ? `(${a.next.src})` : '') : '다음 화 정보 없음'}${a.tm ? ' · TVmaze 연결됨' : ' · TVmaze에서 못 찾음'} · ${a.returning ? '방영 중' : a.status === 'Ended' ? '종영' : a.status || ''} / 내 진도: ${me.season ? `시즌 ${me.season} ` : ''}${me.ep ? me.ep + '화' : '숫자 없음'}`;
 }
 function drawStars() {
   const r = ev.rating || 0;
