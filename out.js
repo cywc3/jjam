@@ -187,7 +187,23 @@ async function trailCands(cats, at, far, len, used) {
 
 /* ---------- 지도 링크 ---------- */
 const placeName = p => p.place?.name || p.title;
-const naverUrl = p => safeUrl(p.naver) || `https://map.naver.com/p/search/${encodeURIComponent(placeName(p))}`;
+const nSearch = q => `https://map.naver.com/p/search/${encodeURIComponent(q.trim())}`;
+const gu = pl => (pl?.jibun || pl?.addr || '').split(/\s+/)[1] || '';
+const isAndroidUA = /Android/i.test(navigator.userAgent), isIOS = /iPhone|iPad/i.test(navigator.userAgent);
+// 공유 링크가 있으면 그것, 코스 출발지(사직단 같은 지점)는 좌표에 핀을 꽂아 네이버 지도 앱으로, 그 밖엔 이름으로 검색
+function naverUrl(p) {
+  if (safeUrl(p.naver)) return p.naver;
+  const pl = p.place;
+  if (p.trail && pl?.lat) {
+    const web = nSearch(`${pl.name} ${gu(pl)}`);
+    const q = `place?lat=${pl.lat}&lng=${pl.lng}&name=${encodeURIComponent(pl.name)}&appname=${encodeURIComponent(location.origin)}`;
+    if (isAndroidUA) return `intent://${q}#Intent;scheme=nmap;package=com.nhn.android.nmap;S.browser_fallback_url=${encodeURIComponent(web)};end`;
+    if (isIOS) return 'nmap://' + q;
+    return web;
+  }
+  return nSearch(placeName(p));
+}
+const naverA = (p, label = '네이버 지도 ↗') => { const u = naverUrl(p); return `<a class="mini" href="${esc(u)}"${u.startsWith('https:') ? ' target="_blank" rel="noopener"' : ''}>${label}</a>`; };
 const kakaoUrl = p => safeUrl(p.place?.kakao) || (p.place?.lat ? `https://map.kakao.com/link/map/${encodeURIComponent(placeName(p))},${p.place.lat},${p.place.lng}` : '');
 
 /* ---------- 거리 ---------- */
@@ -212,7 +228,7 @@ function card(p) {
   return `<article class="pcard${p.visited ? ' seen' : ''}" style="--c:${C.c}" data-pid="${esc(p.id)}" tabindex="0" role="button" aria-label="${esc(p.title)} 편집">
     <div class="pc-top"><span class="otag">${C.e} ${C.n}</span>${p.visited ? '<span class="otag v">가봤음</span>' : ''}${p.place?.lat ? '' : '<span class="otag w">위치 없음</span>'}</div>
     <h3>${esc(p.title)}</h3>${p.trail ? `<p class="pc-trail">${esc(trailLine(p.trail))}</p>` : ''}${sub ? `<p class="pc-sub">${esc(sub)}</p>` : ''}${p.memo ? `<p class="pc-memo">${esc(p.memo)}</p>` : ''}
-    <div class="pc-acts"><a class="mini" href="${esc(naverUrl(p))}" target="_blank" rel="noopener">네이버 지도 ↗</a>${p.place?.lat ? `<button class="mini" data-from="${esc(p.id)}">여기서 코스 짜기</button>` : ''}</div>
+    <div class="pc-acts">${naverA(p)}${p.place?.lat ? `<button class="mini" data-from="${esc(p.id)}">여기서 코스 짜기</button>` : ''}</div>
   </article>`;
 }
 function render() {
@@ -279,7 +295,7 @@ function drawEdit() {
   $('#oLocBox').hidden = !walk;
   const pl = p.place;
   $('#oPlace').innerHTML = pl ? `<span class="otag">📍 ${esc(pl.name)}</span><small class="mute">${esc(pl.addr || '')}</small><button type="button" class="mini" id="oUnplace">빼기</button>` : `<small class="mute">${walk ? '위치를 찾아 고르면 코스 짜기에 쓸 수 있어요' : '목록에서 가게를 고르면 위치가 저장돼요'}</small>`;
-  $('#oLinks').innerHTML = `<a class="mini" href="${esc(naverUrl(p))}" target="_blank" rel="noopener">네이버 지도에서 보기 ↗</a>${kakaoUrl(p) ? `<a class="mini" href="${esc(kakaoUrl(p))}" target="_blank" rel="noopener">카카오맵 ↗</a>` : ''}`;
+  $('#oLinks').innerHTML = `${naverA(p, '네이버 지도에서 보기 ↗')}${kakaoUrl(p) ? `<a class="mini" href="${esc(kakaoUrl(p))}" target="_blank" rel="noopener">카카오맵 ↗</a>` : ''}`;
   $('#oLinks').hidden = !(p.title || pl);
   $('#oNaverHint').hidden = !!p.naver;
 }
@@ -402,7 +418,7 @@ function drawCourse(saved) {
     html += `<li class="stop" style="--c:${C.c}"><div class="when"><b>${esc(s.time)}</b><small>${esc(s.label)}</small></div>
       <div class="sbody"><div class="pc-top"><span class="otag">${C.e} ${C.n}</span>${badge}</div>
       <h3>${esc(x.title || x.name)}</h3><p class="pc-sub">${esc([x.title && x.title !== x.name ? (x.trail ? '출발 ' : '') + x.name : '', x.rec && !x.pub ? (x.kcat || '').split(' > ').pop() : '', region(x.jibun || x.addr)].filter(Boolean).join(' · '))}</p>${x.trail ? `<p class="pc-trail">${esc(trailLine(x.trail))}</p>` : ''}
-      <div class="pc-acts"><a class="mini" href="${esc(naverUrl({ title: x.name, naver: x.naver, place: x }))}" target="_blank" rel="noopener">네이버 지도 ↗</a>${s.cands.length > 1 && !s.fixed && !saved ? `<button class="mini" data-swap="${n}">↻ 다른 곳 <small>${s.i + 1}/${s.cands.length}</small></button>` : ''}${x.rec && !inList ? `<button class="mini" data-keep="${n}">☆ 목록에 담기</button>` : ''}</div></div></li>`;
+      <div class="pc-acts">${naverA({ title: x.name, naver: x.naver, place: x, trail: x.trail })}${s.cands.length > 1 && !s.fixed && !saved ? `<button class="mini" data-swap="${n}">↻ 다른 곳 <small>${s.i + 1}/${s.cands.length}</small></button>` : ''}${x.rec && !inList ? `<button class="mini" data-keep="${n}">☆ 목록에 담기</button>` : ''}</div></div></li>`;
     prev = x;
   });
   const last = course.slots.at(-1).cands[course.slots.at(-1).i];
