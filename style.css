@@ -312,3 +312,4 @@ body.outmode .tabs,body.outmode #addForm{display:none}
 .stop .mini{border-color:var(--line);background:var(--card);color:var(--ink)}
 .otag.big{max-width:min(60vw,320px);overflow:hidden;text-overflow:ellipsis}
 .pc-trail{margin:0;font-size:13px;font-weight:700;color:color-mix(in srgb,var(--c,#13a06f) 75%,var(--ink))}
+.oattach{margin:-4px 0 14px;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,#34c38f 14%,transparent)}.oattach small.mute{flex-basis:100%}

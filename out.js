@@ -306,7 +306,7 @@ function openEdit(p) {
   edit = p ? JSON.parse(JSON.stringify(p)) : { id: newId(), cat: oFilt !== 'all' ? oFilt : 'food', title: '', memo: '', visited: false, created: Date.now() };
   $('#oDlgT').textContent = p ? '자세히' : '같이 갈 곳 담기';
   $('#oTitle').value = edit.title; $('#oLoc').value = ''; $('#oMemo').value = edit.memo || ''; $('#oNaver').value = edit.naver || ''; $('#oVisited').checked = !!edit.visited;
-  $('#oDel').hidden = !p; drawEdit();
+  $('#oDel').hidden = !p; $('#oAttach').hidden = true; drawEdit();
   $('#oDlg').classList.add('on'); setTimeout(() => $('#oTitle').focus(), 50);
 }
 // 네이버 공유 텍스트를 편집 중인 항목에 반영: 이름은 네이버 것으로, 링크 저장, 위치는 카카오에서 맞춤
@@ -346,13 +346,24 @@ function attachNaver(old, n, text) {
 // 네이버 지도 앱에서 '공유 → 짬 나면': 방금 지도를 열었던 항목이나 이미 담아 둔 같은 장소면 그 항목에 링크만 붙이고, 아니면 새로 담기
 export async function openNaverShare(text) {
   if (!ready || !isNaverShare(text)) return false;
+  // 공유로 앱이 막 열린 경우 이 기기에 저장된 게 없을 수 있어 서버에서 다 불러온 뒤에 비교
+  await Promise.race([loadedP?.catch(() => { }), new Promise(r => setTimeout(r, 6000))]);
   const n = parseNaver(text), wid = waitingFor(); localStorage.removeItem(NVWAIT);
   let hit = wid ? places.get(wid) : sameAs(n);
   if (!hit) { n.x = await matchNaver(n).catch(() => null); hit = sameAs({}, n.x); }
   if (hit) { if (!n.x && !hit.place?.lat) n.x = await matchNaver(n).catch(() => null); attachNaver(hit, n, text); return true; }
-  openEdit(); applyNaver(text); return true;
+  openEdit(); shareText = text; await applyNaver(text); drawAttach(n); return true;
 }
-const closeEdit = () => { $('#oDlg').classList.remove('on'); edit = null; };
+// 새로 담기 창에서도 근처(2km)에 담아 둔 곳이 있으면 "여기에 붙이기" 버튼으로 보여 줌
+let shareText = null;
+function drawAttach(n) {
+  const box = $('#oAttach'), at = edit?.place;
+  const c = list().filter(p => p.id !== edit?.id).map(p => ({ p, d: at?.lat && p.place?.lat ? dist(at, p.place) : Infinity }))
+    .filter(o => o.d < 2000).sort((a, b) => a.d - b.d).slice(0, 4);
+  box.hidden = !c.length;
+  box.innerHTML = c.length ? `<small class="mute">이미 담은 곳에 링크만 붙일까요?</small>${c.map(o => `<button type="button" class="mini" data-attach="${esc(o.p.id)}">${CATS[o.p.cat]?.e || ''} ${esc(o.p.title)} <small>${o.d < 1000 ? Math.round(o.d) + 'm' : (o.d / 1000).toFixed(1) + 'km'}</small></button>`).join('')}` : '';
+}
+const closeEdit = () => { $('#oDlg').classList.remove('on'); edit = null; shareText = null; $('#oAttach').hidden = true; };
 function setPlace(x) {
   edit.place = { name: x.name, addr: x.addr, jibun: x.jibun, lat: x.lat, lng: x.lng, kakao: x.kakao, kid: x.kid };
   const g = guessCat(x);
@@ -502,6 +513,10 @@ function bind() {
   suggest($('#oTitle'), $('#oTrailSug'), pickTrail, { when: () => edit && isWalk(edit.cat), source: q => searchTrails(q, edit?.cat) });
   suggest($('#oLoc'), $('#oLocSug'), setPlace, { near: () => here });
   $('#oPlace').addEventListener('click', e => { if (e.target.id === 'oUnplace') { delete edit.place; drawEdit(); } });
+  $('#oAttach').addEventListener('click', e => {
+    const b = e.target.closest('[data-attach]'); if (!b || !shareText) return;
+    const t = shareText, old = places.get(b.dataset.attach); closeEdit(); if (old) attachNaver(old, parseNaver(t), t);
+  });
   $('#oTrail').addEventListener('click', e => { if (e.target.id === 'oUntrail') { delete edit.trail; drawEdit(); } });
   $('#oForm').addEventListener('submit', e => {
     e.preventDefault();
@@ -548,12 +563,12 @@ function bind() {
   });
 }
 
-let started = false;
+let started = false, loadedP = null;
 export async function startOut(client, u, toastFn) {
   if (started) return; started = true;
   sb = client; user = u; toast = toastFn || toast;
   bind(); ready = true; loadCache(); render();
-  await loadAll(); if (!local) subscribe();
+  loadedP = loadAll(); await loadedP; if (!local) subscribe();
 }
 // 화면에 보일 때마다 (위치 권한이 이미 있으면 내 위치를 조용히 알아 둠)
 export function showOut() {
