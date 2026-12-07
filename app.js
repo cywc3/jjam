@@ -465,8 +465,9 @@ function drawStars() {
     + `<span class="mute small">${r ? r + '점' : '아직 없음'}</span>${r ? '<button type="button" class="linkBtn" data-star="0">지우기</button>' : ''}`;
   const tv = ev.kind === 'drama' || ev.kind === 'movie';
   $('#fWatcha').hidden = !tv;
-  if (tv) $('#fWatcha').href = watchaUrl($('#fTitle').value || items.get(editId)?.title || '');
+  if (tv) { const u = watchaUrl($('#fTitle').value || items.get(editId)?.title || ''); $('#fWatcha').href = u; if (u.startsWith('intent:')) $('#fWatcha').removeAttribute('target'); else $('#fWatcha').target = '_blank'; }
 }
+$('#fWatcha').addEventListener('click', () => { const t = $('#fTitle').value.trim(); try { navigator.clipboard?.writeText(t); toast(`"${t.slice(0, 16)}" 제목을 복사해 뒀어요 (검색칸에 붙여넣기)`); } catch (e) { } });
 $('#fStars').addEventListener('click', e => {
   const b = e.target.closest('[data-star]'); if (!b) return; const n = +b.dataset.star;
   ev.rating = n === 0 ? 0 : ev.rating === n ? n - 0.5 : n; drawStars();
@@ -474,7 +475,14 @@ $('#fStars').addEventListener('click', e => {
 // 왓챠피디아: 백업에 있는 작품은 그 작품 페이지, 없으면 검색 결과
 function watchaUrl(title) {
   const s = seenOf(title);
-  return s?.id && (s.exact || s.part) ? `https://pedia.watcha.com/ko-KR/contents/${encodeURIComponent(s.id)}` : `https://pedia.watcha.com/ko-KR/search?query=${encodeURIComponent(title)}`;
+  return s?.id && (s.exact || s.part) ? `https://pedia.watcha.com/ko-KR/contents/${encodeURIComponent(s.id)}` : searchUrl(title);
+}
+// 검색 페이지는 왓챠 앱이 가로채면 홈으로만 가서, 안드로이드에서는 지금 브라우저로 열기
+function searchUrl(title) {
+  const q = encodeURIComponent(title).replace(/%20/g, '+');
+  if (!isAndroid) return `https://pedia.watcha.com/ko/search?query=${q}`;
+  const pkg = /SamsungBrowser/i.test(navigator.userAgent) ? 'com.sec.android.app.sbrowser' : 'com.android.chrome';
+  return `intent://pedia.watcha.com/ko/search?query=${q}#Intent;scheme=https;package=${pkg};end`;
 }
 $('#fGenres').addEventListener('click', e => {
   const b = e.target.closest('[data-g]'); if (!b) return; const g = b.dataset.g;
