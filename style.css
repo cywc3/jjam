@@ -174,3 +174,55 @@ details.done summary{cursor:pointer;font-weight:700;min-height:44px;display:flex
 .sg img{width:40px;height:60px;object-fit:cover;border-radius:6px;background:var(--line);flex:none}.sg img.wide{width:72px;height:44px}
 .sg b{display:block;font-weight:700}.sg small{display:block;color:var(--mute);font-size:13px}
 .sgnote{margin:4px 6px 2px;font-size:12px;color:var(--mute)}
+
+/* ===== 모바일: 촘촘한 포스터형 (600px 이하) ===== */
+@media (max-width:600px){
+  .band{padding:18px 12px}
+  .top{padding-block:calc(10px + env(safe-area-inset-top)) 6px}
+  .logo{font-size:22px}
+  .tabs{padding:0 12px;margin-bottom:4px}.tabs a{min-height:38px;padding:6px 14px}
+  /* 상단 추천 */
+  .hero h1{font-size:26px}
+  .ask{margin-top:12px;gap:10px}
+  .q{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-top:6px;padding-bottom:2px}.q::-webkit-scrollbar{display:none}
+  .q b{flex:none;min-width:auto;font-size:13px}.q .chip{flex:none;min-height:38px;padding:0 12px;font-size:14px}
+  .pick{min-height:48px;font-size:16px;width:100%}
+  .recs{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:10px;margin-top:14px;scrollbar-width:none}.recs::-webkit-scrollbar{display:none}
+  .recs>*{flex:0 0 40%;scroll-snap-align:start}
+  .recs .poster{min-height:0;aspect-ratio:2/3}
+  .recs .empty{flex-basis:100%}
+  /* 공통 포스터를 작게 */
+  .poster{padding:8px;border-radius:12px}
+  .poster .tag{font-size:10px;padding:2px 6px}
+  .poster .tag:nth-child(n+3){display:none}
+  .ptitle{font-size:15px!important;line-height:1.15}
+  .pwhy{display:none}
+  .pprog{font-size:11px;padding:2px 6px;margin-top:4px}
+  .plus{right:6px;bottom:6px;min-height:30px;padding:0 8px;font-size:12px;border-radius:8px}
+  .poster div[style*="padding-right:64px"]{padding-right:0!important;padding-bottom:30px}
+  /* 하던 중 */
+  .shelf{gap:8px;margin-top:10px}.shelf>*{flex:0 0 31%}.shelf .poster{aspect-ratio:2/3}
+  .navs{display:none}
+  h2{font-size:22px}
+  /* 내 목록: 한 줄 3개 */
+  .wall{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:8px!important;margin-top:12px}
+  .wall .poster{aspect-ratio:2/3}
+  .hint{font-size:12px}
+  .filters .chip{min-height:38px;padding:0 12px}
+  /* 요즘 뜨는 것 */
+  .dhead h1{font-size:28px}.dhead .mute{font-size:14px;margin:6px 0 12px}
+  .sub{min-height:36px;padding:0 10px;font-size:13px}
+  .dtab{min-height:36px;padding:0 12px;font-size:14px}
+  .dgrid{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:12px 8px!important}
+  .dcard.wide{grid-column:span 3}.dcard.wide .dimg{aspect-ratio:16/8}
+  .dimg{border-radius:10px}
+  .drank{font-size:11px;padding:1px 6px;left:5px;top:5px}
+  .dadd{right:5px;bottom:5px;min-height:30px;padding:0 8px;font-size:12px;border-radius:8px}
+  .dtitle{font-size:13px}.dsub{font-size:11px}
+  .where span{font-size:10px;padding:1px 6px}
+  .dover{display:none}
+  .subs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}.subs::-webkit-scrollbar{display:none}.sub{flex:none}
+  .subs::before{flex:none}
+  .recNote,.hint{display:none}
+  .filters{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.filters::-webkit-scrollbar{display:none}.filters .chip{flex:none}.search{flex:1 0 120px}
+}
