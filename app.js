@@ -47,7 +47,7 @@ function poster(it, extra = '') {
   const bg = u ? `background-image:url('${u}')` : `background:linear-gradient(150deg,${c[hash(it.id) % 3]},${c[(hash(it.id) + 1) % 3]})`;
   const dd = daysTo(it.due); let due = '';
   const as = airState(it);
-  if (as) due = as.kind === 'new' ? `<span class="tag new">새 화 ${as.n}개</span>` : as.kind === 'newSeason' ? `<span class="tag new">시즌 ${as.s} 시작</span>` : as.kind === 'seasonDone' ? `<span class="tag">${as.ended ? '종영' : '시즌 끝'} · 다 봤어요?</span>` : `<span class="tag">${nextLabel(as.next)}</span>`;
+  if (as) due = as.kind === 'new' ? `<span class="tag new">${as.byDay ? '새 화 나왔어요' : `새 화 ${as.n}개`}</span>` : as.kind === 'newSeason' ? `<span class="tag new">시즌 ${as.s} 시작</span>` : as.kind === 'seasonDone' ? `<span class="tag">${as.ended ? '종영' : '시즌 끝'} · 다 봤어요?</span>` : `<span class="tag">${nextLabel(as.next)}</span>`;
   else if (it.status === 'paused') due = '<span class="tag">하다 말았음</span>';
   else if (dd !== null && it.status !== 'done') due = dd < 0 ? '<span class="tag due">기한 지남</span>' : dd <= 30 ? `<span class="tag due">${dd === 0 ? '오늘까지' : 'D-' + dd}</span>` : '';
   const pl = it.pkg && /^[\w.]+$/.test(it.pkg) && isAndroid ? `<button class="plus" data-launch="${esc(it.pkg)}" aria-label="${esc(it.title)} 실행">▶ 실행</button>`
@@ -59,7 +59,7 @@ function poster(it, extra = '') {
   </div>`;
 }
 /* ---------- 매주 나오는 시리즈: TMDB 방영 정보로 '새 화 기다리는 중' 가려내기 ---------- */
-let air = (() => { try { return JSON.parse(localStorage.getItem('jjam-air4') || '{}'); } catch (e) { return {}; } })();
+let air = (() => { try { return JSON.parse(localStorage.getItem('jjam-air5') || '{}'); } catch (e) { return {}; } })();
 const isTmdbTv = i => i.type === 'tv' && i.ref?.src === 'tmdb' && i.ref.type === 'tv';
 // 내가 보는 시즌·화: 제목/진도의 "시즌 n", 진도의 마지막 숫자
 function myPos(it) {
@@ -69,42 +69,44 @@ function myPos(it) {
   return { season, ep: em ? +em[1] : 0 };
 }
 // { kind: 'new', n } 새 화가 나와 있음 · { kind: 'wait', next } 다 따라잡고 다음 화 기다림 · { kind: 'newSeason', s } 새 시즌 시작
+// 방송 요일: 직접 고른 요일, 없으면 TMDB 마지막 방영일의 요일 (최근 3주 안에 방영한 방영 중 시리즈만)
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function autoDays(it) {
+  const a = isTmdbTv(it) && air[it.ref.id]; if (!a?.last?.d) return [];
+  const d = new Date(a.last.d + 'T00:00:00'), ago = (Date.now() - d) / 864e5;
+  return ago <= 21 && (a.returning || a.next) ? [d.getDay()] : [];
+}
+const airDays = it => it.airDays?.length ? it.airDays : autoDays(it);
+// 마지막으로 본 날 다음의 첫 방송일. 그날이 지났으면 새 화가 나온 것
+function weekly(it) {
+  const days = airDays(it); if (!days.length) return null;
+  const base = new Date(it.seenAt || it.upd || Date.now()); base.setHours(0, 0, 0, 0);
+  const d = new Date(base); do d.setDate(d.getDate() + 1); while (!days.includes(d.getDay()));
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  if (today > d) return { kind: 'new', byDay: true, on: ymd(d) };
+  return { kind: 'wait', next: { d: ymd(d), today: +today === +d }, byDay: true };
+}
 function airState(it) {
-  if (it.status !== 'doing' || !isTmdbTv(it)) return null;
-  const a = air[it.ref.id]; if (!a?.last) return null;
+  if (it.status !== 'doing' || it.type !== 'tv' || it.sub === 'movie') return null;
+  const a = isTmdbTv(it) ? air[it.ref.id] : null;
+  // 직접 요일을 정했으면 그걸 우선, 아니면 TMDB 회차 비교 → 그래도 모르면 자동 요일
+  if (it.airDays?.length) return weekly(it);
+  if (!a?.last) return weekly(it);
   const me = myPos(it), season = me.season || a.last.s;
   if (a.last.s > season) return { kind: 'newSeason', s: a.last.s };
   if (a.last.s < season) return a.next ? { kind: 'wait', next: a.next } : null;
-  if (!me.ep) return null;
+  if (!me.ep) return weekly(it);
   if (me.ep < a.last.e) return { kind: 'new', n: a.last.e - me.ep };
   if (a.next) return { kind: 'wait', next: a.next };
-  // 다음 화 정보가 없을 때: 최근 2주 안에 방영했으면 매주 방송으로 보고 날짜 짐작, 아니면 시즌 끝
-  const lastD = a.last.d2 || a.last.d, ago = lastD ? (Date.now() - new Date(lastD + 'T00:00:00')) / 864e5 : 99;
+  const wk = weekly(it); if (wk) return wk;
+  const lastD = a.last.d, ago = lastD ? (Date.now() - new Date(lastD + 'T00:00:00')) / 864e5 : 99;
   const full = a.last.of && a.last.e >= a.last.of;
   if (ago <= 14 && !(full && !a.returning)) { const d = new Date(lastD + 'T00:00:00'); while (d < new Date(new Date().toDateString())) d.setDate(d.getDate() + 7); return { kind: 'wait', next: { d: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, guess: true } }; }
   return { kind: 'seasonDone', ended: !a.returning };
 }
 const isWaiting = i => airState(i)?.kind === 'wait';
 const WD = '일월화수목금토';
-const nextLabel = n => { if (!n?.d) return '다음 화 미정'; const d = new Date(n.d + 'T00:00:00'); return `다음 화 ${d.getMonth() + 1}/${d.getDate()}(${WD[d.getDay()]})${n.guess ? '쯤' : ''}`; };
-// TVmaze: 무료·키 없음. TMDB가 알려준 TheTVDB/IMDb 번호로 같은 작품을 찾음
-// 번호가 없으면 영어 제목으로 찾되, 한국 방송이고 제목이 거의 같은 것만 (한글 검색은 TVmaze가 약함)
-async function tvmaze(ext, enName) {
-  let sh = null;
-  for (const q of [ext?.tvdb_id && `thetvdb=${ext.tvdb_id}`, ext?.imdb_id && `imdb=${ext.imdb_id}`].filter(Boolean)) {
-    const r = await fetch(`https://api.tvmaze.com/lookup/shows?${q}`); if (r.ok) { sh = await r.json(); break; }
-  }
-  if (!sh && enName) {
-    const r = await fetch(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(enName)}`);
-    const list = r.ok ? await r.json() : [];
-    sh = list.map(x => x.show).find(x => (x.network?.country?.code || x.webChannel?.country?.code) === 'KR' && norm(x.name) === norm(enName))
-      || list.map(x => x.show).find(x => (x.network?.country?.code || x.webChannel?.country?.code) === 'KR' && similar(x.name, enName) >= 0.7) || null;
-  }
-  if (!sh) return null;
-  const r2 = await fetch(`https://api.tvmaze.com/shows/${sh.id}?embed[]=nextepisode&embed[]=previousepisode`); if (!r2.ok) return null;
-  const j = await r2.json();
-  return { status: j.status, next: j._embedded?.nextepisode, prev: j._embedded?.previousepisode };
-}
+const nextLabel = n => { if (!n?.d) return '다음 화 미정'; if (n.today) return '오늘 방송'; const d = new Date(n.d + 'T00:00:00'); return `다음 화 ${d.getMonth() + 1}/${d.getDate()}(${WD[d.getDay()]})${n.guess ? '쯤' : ''}`; };
 let airBusy = false;
 async function loadAir() {
   if (airBusy || !settings.tmdb) return; airBusy = true; let changed = false;
@@ -112,25 +114,15 @@ async function loadAir() {
     const todo = [...items.values()].filter(i => i.status === 'doing' && isTmdbTv(i) && !(air[i.ref.id] && Date.now() - air[i.ref.id].t < 6 * 36e5));
     await Promise.all(todo.slice(0, 20).map(async i => {
       try {
-        const d = await tmdb(`/tv/${i.ref.id}?language=ko-KR&append_to_response=external_ids,translations`);
+        const d = await tmdb(`/tv/${i.ref.id}?language=ko-KR`);
         const L = d.last_episode_to_air, N = d.next_episode_to_air;
-        const en = (d.translations?.translations || []).find(t => t.iso_639_1 === 'en')?.data?.name || (/^[\x00-\x7F]+$/.test(d.original_name || '') ? d.original_name : '');
-        const tm = await tvmaze(d.external_ids, en).catch(() => null);
         const sc = L && (d.seasons || []).find(x => x.season_number === L.season_number)?.episode_count;
         air[i.ref.id] = { t: Date.now(), last: L ? { s: L.season_number, e: L.episode_number, d: L.air_date, of: sc || 0 } : null, next: N ? { s: N.season_number, e: N.episode_number, d: N.air_date } : null, returning: d.status === 'Returning Series' || d.status === 'In Production', status: d.status, name: d.name };
-        // TMDB에 다음 화가 없으면 TVmaze의 방송 일정으로 채움 (한국 예능은 TVmaze가 더 꼼꼼한 편)
-        const A = air[i.ref.id];
-        if (tm) {
-          A.tm = true;
-          if (!A.next && tm.next?.airdate) A.next = { d: tm.next.airdate, src: 'TVmaze' };
-          if (tm.prev?.airdate && A.last && (!A.last.d || tm.prev.airdate > A.last.d)) A.last.d2 = tm.prev.airdate;
-          if (tm.status === 'Running') A.returning = true; else if (tm.status === 'Ended' && !A.next) A.returning = false;
-        }
         changed = true;
       } catch (e) { }
     }));
   } finally { airBusy = false; }
-  if (changed) { try { localStorage.setItem('jjam-air4', JSON.stringify(air)); } catch (e) { } render(); if (editId && items.get(editId)) airNote(items.get(editId)); }
+  if (changed) { try { localStorage.setItem('jjam-air5', JSON.stringify(air)); } catch (e) { } render(); if (editId && items.get(editId)) airNote(items.get(editId)); }
 }
 // 내 목록 / 같이 보는 목록: 항목의 list가 'together'면 같이 보는 목록에만 보임
 let curList = 'mine';
@@ -517,7 +509,7 @@ function bump(id) {
   const it = items.get(id); if (!it) return; const p = it.prog || '';
   const m = p.match(/(\d+)(\s*화)(?!.*\d)/) || p.match(/(\d+)(?!.*\d)/);
   const np = m ? p.slice(0, m.index) + (+m[1] + 1) + p.slice(m.index + m[1].length) : '1화';
-  patch(id, { prog: np }); toast(`${it.title.slice(0, 14)} · ${np}`, '되돌리기', () => patch(id, { prog: p }));
+  patch(id, { prog: np, seenAt: Date.now() }); toast(`${it.title.slice(0, 14)} · ${np}`, '되돌리기', () => patch(id, { prog: p }));
 }
 let lp = null, lpAt = 0, sx = 0, sy = 0; // lpAt: 길게 눌러 편집을 연 시각
 document.addEventListener('pointerdown', e => {
@@ -588,7 +580,19 @@ for (const g of form.querySelectorAll('.segs[data-k]')) g.addEventListener('clic
 });
 /* ---------- 별점: 같은 별을 다시 누르면 반 개 ---------- */
 // 편집 창에 TMDB 방영 정보 보여 주기 (왜 '새 화'·'기다리는 중'이 그렇게 나오는지 확인용)
+function drawAirDays(it) {
+  const box = $('#fAirBox'), tv = it.type === 'tv' && ev.kind !== 'movie'; box.hidden = !tv; if (!tv) return;
+  const auto = autoDays(it);
+  $('#fDays').innerHTML = [...WD].map((w, i) => `<button type="button" class="chip" data-day="${i}" aria-pressed="${ev.airDays.includes(i)}">${w}</button>`).join('')
+    + `<small class="mute">${ev.airDays.length ? '' : auto.length ? `자동: ${auto.map(i => WD[i]).join('·')}요일 (TMDB 마지막 방영일 기준)` : '정하면 그 요일로 다음 화를 계산해요'}</small>`;
+  $('#fNaver').href = `https://search.naver.com/search.naver?query=${encodeURIComponent(it.title.replace(/\s*시즌\s*\d+\s*$/, '') + ' 방송정보')}`;
+  const st = airState(it); $('#fSkip').hidden = !(st?.kind === 'new' && st.byDay); $('#fSkip').dataset.on = st?.on || '';
+}
+$('#fDays').addEventListener('click', e => { const b = e.target.closest('[data-day]'); if (!b) return; const d = +b.dataset.day; ev.airDays = ev.airDays.includes(d) ? ev.airDays.filter(x => x !== d) : [...ev.airDays, d].sort(); drawAirDays(items.get(editId)); });
+// 결방: 그 방송일을 본 것으로 치고 다음 방송일로 넘김
+$('#fSkip').addEventListener('click', async () => { const id = editId, on = $('#fSkip').dataset.on; if (!id || !on) return; await patch(id, { seenAt: new Date(on + 'T12:00:00').getTime() }); toast('다음 방송일로 넘겼어요'); drawAirDays(items.get(id)); airNote(items.get(id)); });
 function airNote(it) {
+  drawAirDays(it);
   const el = $('#fAir'); if (!el) return;
   if (it.type !== 'tv' || ev.kind === 'movie') { el.hidden = true; return; }
   el.hidden = false;
@@ -597,7 +601,7 @@ function airNote(it) {
   if (!a) { el.textContent = 'TMDB 방영 정보를 불러오는 중…'; if (it.status === 'doing') setTimeout(loadAir, 100); return; }
   if (!a.last) { el.textContent = 'TMDB에 방영된 회차 정보가 아직 없어요.'; return; }
   const me = myPos(it);
-  el.textContent = `TMDB: 시즌 ${a.last.s} · ${a.last.e}화까지 방영${a.last.of ? `(전 ${a.last.of}화)` : ''} · 마지막 ${a.last.d || '?'} · ${a.next ? nextLabel(a.next) + (a.next.src ? `(${a.next.src})` : '') : '다음 화 정보 없음'}${a.tm ? ' · TVmaze 연결됨' : ' · TVmaze에서 못 찾음'} · ${a.returning ? '방영 중' : a.status === 'Ended' ? '종영' : a.status || ''} / 내 진도: ${me.season ? `시즌 ${me.season} ` : ''}${me.ep ? me.ep + '화' : '숫자 없음'}`;
+  el.textContent = `TMDB: 시즌 ${a.last.s} · ${a.last.e}화까지 방영${a.last.of ? `(전 ${a.last.of}화)` : ''} · 마지막 ${a.last.d || '?'} · ${a.next ? nextLabel(a.next) : '다음 화 정보 없음'} · ${a.returning ? '방영 중' : a.status === 'Ended' ? '종영' : a.status || ''} / 내 진도: ${me.season ? `시즌 ${me.season} ` : ''}${me.ep ? me.ep + '화' : '숫자 없음'}`;
 }
 function drawStars() {
   const r = ev.rating || 0;
@@ -649,7 +653,7 @@ function drawFormGenres() {
 function fillForm(it, metaOnly) {
   ev = { ...ev, type: it.type, kind: kindOf(it), genres: [...(it.genres || [])] };
   drawFormGenres();
-  if (!metaOnly) { ev.status = it.status; ev.rating = it.rating || 0; ev.list = it.list === 'together' ? 'together' : 'mine'; }
+  if (!metaOnly) { ev.airDays = [...(it.airDays || [])]; ev.status = it.status; ev.rating = it.rating || 0; ev.list = it.list === 'together' ? 'together' : 'mine'; }
   for (const g of form.querySelectorAll('.segs[data-k]')) seg(g, ev[g.dataset.k]);
   $('#fWhy').value = it.why || ''; drawStars(); airNote(it);
   if (!metaOnly) { $('#fTitle').value = it.title; $('#fProg').value = it.prog || ''; $('#fDue').value = it.due || ''; }
@@ -694,7 +698,8 @@ document.addEventListener('paste', e => {
 form.addEventListener('submit', e => {
   e.preventDefault(); const it = items.get(editId); if (!it) return close();
   const why = $('#fWhy').value.trim();
-  const n = { ...it, title: $('#fTitle').value.trim() || it.title, type: ev.type, sub: ev.type === 'tv' ? ev.kind : ev.kind === 'mobile' ? 'mobile' : undefined, genres: ev.genres, status: ev.status, list: ev.list || 'mine', rating: ev.rating || 0, why, prog: $('#fProg').value.trim(), due: $('#fDue').value };
+  const n = { ...it, title: $('#fTitle').value.trim() || it.title, type: ev.type, sub: ev.type === 'tv' ? ev.kind : ev.kind === 'mobile' ? 'mobile' : undefined, genres: ev.genres, status: ev.status, list: ev.list || 'mine', rating: ev.rating || 0, why, prog: $('#fProg').value.trim(), due: $('#fDue').value, airDays: ev.airDays || [] };
+  if (n.prog !== (it.prog || '')) n.seenAt = Date.now();
   if (ev.genres.join() !== (it.genres || []).join()) n.genresAuto = false; // 직접 고친 장르는 자동으로 덮어쓰지 않음
   if (why !== (it.why || '')) n.whyAuto = false; // 직접 고친 소개는 이후 표지를 바꿔도 유지
   if (ev.type !== it.type || ev.kind !== kindOf(it)) n.metaAuto = false;
