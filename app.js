@@ -9,8 +9,8 @@ const SH = { tv: ['#ff5a3c', '#e8433a', '#ff7a45'], game: ['#4a5cff', '#5b3df5',
 const TN = { tv: 'TV', game: '게임', act: '활동' }, TT = { 1: '30분', 2: '2시간', 3: '하루' }, EN = { 1: '가볍게', 2: '보통', 3: '빡세게' };
 const NEXT = { want: 'doing', doing: 'done', done: 'want' }, SL = { want: '하고 싶음', doing: '하는 중', done: '다 했음' };
 // 종류·장르 (뽑기 기준)
-const KIND = { drama: '드라마', movie: '영화', game: '게임', act: '활동' };
-const kindOf = it => it.type === 'game' ? 'game' : it.type === 'act' ? 'act' : (it.sub || (it.ref?.type === 'movie' ? 'movie' : 'drama'));
+const KIND = { drama: '드라마', movie: '영화', game: '게임', mobile: '모바일 게임', act: '활동' };
+const kindOf = it => it.type === 'game' ? (it.sub === 'mobile' ? 'mobile' : 'game') : it.type === 'act' ? 'act' : (it.sub || (it.ref?.type === 'movie' ? 'movie' : 'drama'));
 const TMDB_G = { 28: '액션', 12: '모험', 16: '애니메이션', 35: '코미디', 80: '범죄', 99: '다큐', 18: '드라마', 10751: '가족', 14: '판타지', 36: '역사', 27: '공포', 10402: '음악', 9648: '미스터리', 10749: '로맨스', 878: 'SF', 53: '스릴러', 10752: '전쟁', 37: '서부', 10759: '액션', 10762: '키즈', 10763: '시사', 10764: '예능', 10765: 'SF', 10766: '드라마', 10767: '예능', 10768: '전쟁', 10770: '드라마' };
 const RAWG_G = { action: '액션', adventure: '어드벤처', 'role-playing-games-rpg': 'RPG', strategy: '전략', shooter: '슈팅', puzzle: '퍼즐', racing: '레이싱', sports: '스포츠', simulation: '시뮬레이션', platformer: '플랫폼', fighting: '격투', arcade: '아케이드', casual: '캐주얼', indie: '인디', family: '가족', 'board-games': '보드', card: '카드', educational: '교육', 'massively-multiplayer': 'MMO' };
 const GENRE_VOCAB = {
@@ -19,6 +19,11 @@ const GENRE_VOCAB = {
   game: ['액션', '어드벤처', 'RPG', '전략', '슈팅', '퍼즐', '레이싱', '스포츠', '시뮬레이션', '격투', '플랫폼', '캐주얼', '인디', 'MMO', '보드', '카드'],
   act: ['야외', '운동', '전시', '공연', '여행', '맛집', '모임', '취미', '배움'],
 };
+GENRE_VOCAB.mobile = [...GENRE_VOCAB.game, '카지노', '퀴즈', '음악', '단어'];
+const PLAY_G = { GAME_ACTION: '액션', GAME_ADVENTURE: '어드벤처', GAME_ARCADE: '아케이드', GAME_BOARD: '보드', GAME_CARD: '카드', GAME_CASINO: '카지노', GAME_CASUAL: '캐주얼', GAME_EDUCATIONAL: '교육', GAME_MUSIC: '음악', GAME_PUZZLE: '퍼즐', GAME_RACING: '레이싱', GAME_ROLE_PLAYING: 'RPG', GAME_SIMULATION: '시뮬레이션', GAME_SPORTS: '스포츠', GAME_STRATEGY: '전략', GAME_TRIVIA: '퀴즈', GAME_WORD: '단어' };
+const isAndroid = /Android/i.test(navigator.userAgent);
+// 안드로이드 크롬에서 패키지 이름으로 앱 실행 (설치 경로 무관)
+const launchUrl = pkg => `intent://launch#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=${pkg};end`;
 const genresTmdb = ids => [...new Set((ids || []).map(i => TMDB_G[i]).filter(Boolean))].slice(0, 4);
 const genresRawg = slugs => [...new Set((slugs || []).map(g => RAWG_G[g]).filter(Boolean))].slice(0, 4);
 
@@ -38,7 +43,8 @@ function poster(it, extra = '') {
   const bg = u ? `background-image:url('${u}')` : `background:linear-gradient(150deg,${c[hash(it.id) % 3]},${c[(hash(it.id) + 1) % 3]})`;
   const dd = daysTo(it.due); let due = '';
   if (dd !== null && it.status !== 'done') due = dd < 0 ? '<span class="tag due">기한 지남</span>' : dd <= 30 ? `<span class="tag due">${dd === 0 ? '오늘까지' : 'D-' + dd}</span>` : '';
-  const pl = it.status === 'doing' && it.type === 'tv' ? `<button class="plus" data-plus="${esc(it.id)}" aria-label="${esc(it.title)} 다음 화 봤음">+1화</button>` : '';
+  const pl = it.pkg && /^[\w.]+$/.test(it.pkg) && isAndroid ? `<button class="plus" data-launch="${esc(it.pkg)}" aria-label="${esc(it.title)} 실행">▶ 실행</button>`
+    : it.status === 'doing' && it.type === 'tv' ? `<button class="plus" data-plus="${esc(it.id)}" aria-label="${esc(it.title)} 다음 화 봤음">+1화</button>` : '';
   return `<div class="poster ${u ? 'img' : ''} ${extra}" role="button" tabindex="0" data-id="${esc(it.id)}" aria-label="${esc(it.title)}, ${SL[it.status]}. 탭하면 ${SL[NEXT[it.status]]}로" style="${bg}">
     <svg class="gl" aria-hidden="true"><use href="#g-${esc(it.type)}"/></svg>
     <div class="tags"><span class="tag">${KIND[kindOf(it)]}</span>${due}${(it.genres || []).filter(g => g !== KIND[kindOf(it)]).slice(0, 2).map(g => `<span class="tag">${esc(g)}</span>`).join('')}</div>
@@ -350,6 +356,7 @@ document.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - sx, e
 document.addEventListener('contextmenu', e => { const p = e.target.closest('.poster'); if (!p) return; e.preventDefault(); cancelLp(); if (Date.now() - lpAt > 800) openEdit(p.dataset.id); });
 document.addEventListener('click', e => {
   const pb = e.target.closest('[data-plus]'); if (pb) { e.stopPropagation(); return bump(pb.dataset.plus); }
+  const lb = e.target.closest('[data-launch]'); if (lb) { e.stopPropagation(); location.href = launchUrl(lb.dataset.launch); return; }
   const ed = e.target.closest('[data-edit]'); if (ed) return openEdit(ed.dataset.edit);
   const pk = e.target.closest('[data-pick]'); if (pk) { const x = lastResults[+pk.dataset.pick]; if (x && editId) { applyPick(editId, x); toast('표지와 소개를 바꿨어요'); } return; }
   const p = e.target.closest('.poster'); if (!p) return;
@@ -399,7 +406,7 @@ $('#pickBtn').addEventListener('click', () => {
 const form = $('#edit'); let ev = {};
 for (const g of form.querySelectorAll('.segs[data-k]')) g.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; ev[g.dataset.k] = b.dataset.v; seg(g, b.dataset.v);
-  if (g.dataset.k === 'kind') { ev.type = { drama: 'tv', movie: 'tv', game: 'game', act: 'act' }[ev.kind]; drawFormGenres(); }
+  if (g.dataset.k === 'kind') { ev.type = { drama: 'tv', movie: 'tv', game: 'game', mobile: 'game', act: 'act' }[ev.kind]; drawFormGenres(); }
 });
 $('#fGenres').addEventListener('click', e => {
   const b = e.target.closest('[data-g]'); if (!b) return; const g = b.dataset.g;
@@ -454,7 +461,7 @@ document.addEventListener('paste', e => {
 form.addEventListener('submit', e => {
   e.preventDefault(); const it = items.get(editId); if (!it) return close();
   const why = $('#fWhy').value.trim();
-  const n = { ...it, title: $('#fTitle').value.trim() || it.title, type: ev.type, sub: ev.type === 'tv' ? ev.kind : undefined, genres: ev.genres, status: ev.status, why, prog: $('#fProg').value.trim(), due: $('#fDue').value };
+  const n = { ...it, title: $('#fTitle').value.trim() || it.title, type: ev.type, sub: ev.type === 'tv' ? ev.kind : ev.kind === 'mobile' ? 'mobile' : undefined, genres: ev.genres, status: ev.status, why, prog: $('#fProg').value.trim(), due: $('#fDue').value };
   if (ev.genres.join() !== (it.genres || []).join()) n.genresAuto = false; // 직접 고친 장르는 자동으로 덮어쓰지 않음
   if (why !== (it.why || '')) n.whyAuto = false; // 직접 고친 소개는 이후 표지를 바꿔도 유지
   if (ev.type !== it.type || ev.kind !== kindOf(it)) n.metaAuto = false;
@@ -876,9 +883,105 @@ function route() {
 }
 window.addEventListener('hashchange', route);
 
+/* ---------- 폰 게임 가져오기 (공유 · 붙여넣기 · 파일) ---------- */
+const PKG = /[A-Za-z][\w]*(?:\.[A-Za-z_][\w]*)+/;
+const PKG_FULL = new RegExp('^' + PKG.source + '$');
+const SYS = /^(android|com\.android\.|com\.google\.android\.(?!play\.games)|com\.samsung\.|com\.sec\.|com\.qualcomm\.|com\.qti\.|com\.lge\.|com\.miui\.|com\.xiaomi\.|com\.facebook\.(?:services|appmanager|system))/;
+// AppShelf/AppList 등 어떤 형식이든 (JSON·CSV·마크다운·텍스트) 패키지 이름과 앱 이름을 뽑음
+function parseAppList(text) {
+  const out = new Map();
+  const add = (pkg, name) => { if (!pkg || !PKG_FULL.test(pkg) || SYS.test(pkg) || /^(www|http)/i.test(pkg)) return; if (!out.has(pkg) || (!out.get(pkg) && name)) out.set(pkg, (name || '').trim()); };
+  try {
+    const walk = o => {
+      if (Array.isArray(o)) return o.forEach(walk);
+      if (!o || typeof o !== 'object') return;
+      const pk = ['packageName', 'package', 'pkg', 'packageId', 'id', 'appId'].map(k => o[k]).find(v => typeof v === 'string' && PKG_FULL.test(v));
+      if (pk) add(pk, ['name', 'label', 'appName', 'title', 'appLabel'].map(k => o[k]).find(v => typeof v === 'string') || '');
+      Object.values(o).forEach(v => typeof v === 'object' && walk(v));
+    };
+    walk(JSON.parse(text)); if (out.size) return out;
+  } catch (e) { }
+  for (const line of text.split(/\r?\n/)) {
+    const cells = line.split(/[,;\t|]/).map(c => c.trim().replace(/^"|"$/g, ''));
+    let pkg = cells.find(c => PKG_FULL.test(c)), name = '';
+    if (pkg) name = cells.find(c => c && c !== pkg && /[A-Za-z가-힣]/.test(c) && !/^v?\d[\d.]*/.test(c) && !PKG_FULL.test(c) && c.length < 60) || '';
+    else {
+      const m = line.match(new RegExp('[(\\[]?(' + PKG.source + ')[)\\]]?')); if (!m || /https?:|\.(com|net|org|kr)\/|@/.test(line)) continue;
+      pkg = m[1]; name = line.replace(m[0], ' ').replace(/\bv?\d+(\.\d+)+\b/g, ' ').replace(/[()\[\]\-–—:*#>]+/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+    add(pkg, name.replace(/^[-*\s]+/, ''));
+  }
+  return out;
+}
+let imp = null; // { rows: [{pkg, name, icon, cat, game, pick}], gamesOnly }
+async function lookupPlay(pkgs) {
+  const res = {};
+  for (let i = 0; i < pkgs.length; i += 40) {
+    try { const d = await fnCallRaw('play&pkgs=' + pkgs.slice(i, i + 40).join(',')); Object.assign(res, d.apps || {}); } catch (e) { }
+    $('#impMsg').textContent = `플레이스토어에서 정보 찾는 중… ${Math.min(i + 40, pkgs.length)}/${pkgs.length}`;
+  }
+  return res;
+}
+const minePkgs = () => new Map([...items.values()].filter(i => i.pkg).map(i => [i.pkg, i]));
+async function startImport(text) {
+  openImport();
+  const found = parseAppList(text || '');
+  if (!found.size) { $('#impMsg').textContent = '앱 목록에서 패키지 이름을 찾지 못했어요. AppShelf에서 JSON·CSV로 내보내거나 텍스트로 공유해 주세요.'; return; }
+  const pkgs = [...found.keys()];
+  imp = { rows: pkgs.map(pkg => ({ pkg, name: found.get(pkg) || pkg, icon: '', cat: '', game: false, pick: false })), gamesOnly: true };
+  $('#impMsg').textContent = `앱 ${pkgs.length}개를 찾았어요. 플레이스토어에서 정보 찾는 중…`; renderImport();
+  const info = await lookupPlay(pkgs), mine = minePkgs();
+  for (const r of imp.rows) {
+    const x = info[r.pkg];
+    if (x) { r.name = x.name || r.name; r.icon = safeUrl(x.icon) ? x.icon : ''; r.cat = x.cat || ''; }
+    r.game = /^GAME/.test(r.cat); r.known = !!x; r.had = mine.has(r.pkg); r.pick = r.game && !r.had;
+  }
+  imp.rows.sort((a, b) => (b.game - a.game) || (a.had - b.had) || a.name.localeCompare(b.name, 'ko'));
+  const gone = [...mine.values()].filter(i => !found.has(i.pkg) && i.status !== 'done');
+  imp.gone = gone;
+  $('#impMsg').textContent = `게임 ${imp.rows.filter(r => r.game).length}개 · 플레이스토어에 없는 앱 ${imp.rows.filter(r => !r.known).length}개 (게임이면 직접 체크해 주세요)`;
+  renderImport();
+}
+function renderImport() {
+  if (!imp) { $('#impList').innerHTML = ''; return; }
+  const rows = imp.rows.filter(r => !imp.gamesOnly || r.game || !r.known || r.pick);
+  $('#impList').innerHTML = rows.map(r => `<label class="irow ${r.had ? 'had' : ''}"><input type="checkbox" data-ipkg="${esc(r.pkg)}" ${r.pick ? 'checked' : ''} ${r.had ? 'disabled' : ''}>
+    ${r.icon ? `<img src="${esc(r.icon)}" alt="">` : '<span class="noicon"></span>'}
+    <span class="it"><b>${esc(r.name)}</b><small>${r.had ? '이미 담음' : r.game ? (PLAY_G[r.cat] || '게임') : r.known ? '게임 아님' : '플레이스토어에 없음'} · ${esc(r.pkg)}</small></span></label>`).join('');
+  const n = imp.rows.filter(r => r.pick).length;
+  $('#impGo').textContent = n ? `선택한 ${n}개 담기` : '담을 게임을 골라 주세요'; $('#impGo').disabled = !n;
+  $('#impGone').hidden = !imp.gone?.length;
+  if (imp.gone?.length) $('#impGone').innerHTML = `폰에서 지운 것 같은 게임 ${imp.gone.length}개: ${imp.gone.slice(0, 5).map(i => esc(i.title)).join(', ')}${imp.gone.length > 5 ? ' …' : ''} <button type="button" class="linkBtn" id="impDone">"다 했음"으로 옮기기</button>`;
+}
+function openImport() {
+  imp = null; $('#impText').value = ''; $('#impList').innerHTML = ''; $('#impMsg').textContent = 'AppShelf에서 공유하거나, 내보낸 내용을 붙여넣거나, 파일을 골라 주세요.';
+  $('#impGo').disabled = true; $('#impGone').hidden = true; $('#setDlg').classList.remove('on'); $('#impDlg').classList.add('on');
+}
+$('#impBtn').addEventListener('click', openImport);
+$('#impClose').addEventListener('click', () => $('#impDlg').classList.remove('on'));
+$('#impDlg').addEventListener('click', e => { if (e.target.id === 'impDlg') $('#impDlg').classList.remove('on'); });
+$('#impParse').addEventListener('click', () => startImport($('#impText').value));
+$('#impFile').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (f) startImport(await f.text()); });
+$('#impOnly').addEventListener('change', e => { if (imp) { imp.gamesOnly = e.target.checked; renderImport(); } });
+$('#impList').addEventListener('change', e => { const c = e.target.closest('[data-ipkg]'); if (!c || !imp) return; const r = imp.rows.find(x => x.pkg === c.dataset.ipkg); if (r) { r.pick = c.checked; renderImport(); } });
+$('#impGone').addEventListener('click', async e => { if (e.target.id !== 'impDone' || !imp) return; for (const i of imp.gone) await patch(i.id, { status: 'done' }); toast(`${imp.gone.length}개를 다 했음으로 옮겼어요`); imp.gone = []; renderImport(); });
+$('#impGo').addEventListener('click', async () => {
+  if (!imp) return; const pick = imp.rows.filter(r => r.pick && !r.had); let k = 0;
+  for (const r of pick) await put({ id: newId(), title: r.name, type: 'game', sub: 'mobile', pkg: r.pkg, img: r.icon, genres: PLAY_G[r.cat] ? [PLAY_G[r.cat]] : [], status: 'want', why: '내 폰에 설치된 게임', whyAuto: true, metaAuto: true, time: 1, energy: 1, prog: '', due: '', created: Date.now() - k++ });
+  $('#impDlg').classList.remove('on'); toast(`모바일 게임 ${pick.length}개를 담았어요`);
+});
+// 안드로이드 공유로 들어온 목록 (서비스워커가 잠깐 보관해 둠)
+async function takeShared() {
+  try {
+    const c = await caches.open('jjam-share'), r = await c.match('payload'); if (!r) return false;
+    const text = await r.text(); await c.delete('payload');
+    history.replaceState(null, '', location.pathname); startImport(text); return true;
+  } catch (e) { return false; }
+}
+
 /* ---------- 장르 채우기: 장르 정보가 없는 기존 항목을 조용히 채움 (한 번에 최대 40개) ---------- */
 async function backfillGenres() {
-  const todo = [...items.values()].filter(i => !Array.isArray(i.genres) && (i.type === 'tv' || i.type === 'game')).slice(0, 40);
+  const todo = [...items.values()].filter(i => !Array.isArray(i.genres) && (i.type === 'tv' || (i.type === 'game' && i.sub !== 'mobile'))).slice(0, 40);
   for (const it of todo) {
     try {
       if (it.type === 'tv' && settings.tmdb) {
@@ -897,7 +1000,9 @@ async function backfillGenres() {
 async function start() {
   $('#loginGate').hidden = true; $('#app').hidden = false;
   loadCache(); render(); status('불러오는 중…');
-  await Promise.all([loadAll(), loadSettings()]); subscribe(); route();
+  await Promise.all([loadAll(), loadSettings()]); subscribe();
+  if (location.hash === '#import') { location.hash = ''; await takeShared(); }
+  route();
   setTimeout(backfillGenres, 1500);
   if (!settings.tmdb && !settings.rawg) toast('⚙ 설정에서 TMDB·RAWG 키를 넣으면 표지가 자동으로 들어가요', '설정 열기', () => $('#setBtn').click());
 }

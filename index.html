@@ -61,7 +61,7 @@
     <div class="ask">
       <div>
         <div class="q" id="qKind" role="group" aria-label="종류"><b>뭐 할까?</b>
-          <button class="chip" data-v="all" aria-pressed="true">아무거나</button><button class="chip" data-v="drama" aria-pressed="false">드라마</button><button class="chip" data-v="movie" aria-pressed="false">영화</button><button class="chip" data-v="game" aria-pressed="false">게임</button><button class="chip" data-v="act" aria-pressed="false">활동</button></div>
+          <button class="chip" data-v="all" aria-pressed="true">아무거나</button><button class="chip" data-v="drama" aria-pressed="false">드라마</button><button class="chip" data-v="movie" aria-pressed="false">영화</button><button class="chip" data-v="game" aria-pressed="false">게임</button><button class="chip" data-v="mobile" aria-pressed="false">모바일 게임</button><button class="chip" data-v="act" aria-pressed="false">활동</button></div>
         <div class="q" id="qGenre" role="group" aria-label="장르" hidden></div>
       </div>
       <button class="pick" id="pickBtn">오늘 뭐하지? 하나만 뽑아줘</button>
@@ -131,7 +131,7 @@
         <button type="button" class="chip" id="fNoImg">표지 빼기</button>
       </div>
     </div>
-    <div class="fld"><span>종류</span><div class="segs" data-k="kind"><button type="button" class="chip" data-v="drama">드라마</button><button type="button" class="chip" data-v="movie">영화</button><button type="button" class="chip" data-v="game">게임</button><button type="button" class="chip" data-v="act">활동</button></div></div>
+    <div class="fld"><span>종류</span><div class="segs" data-k="kind"><button type="button" class="chip" data-v="drama">드라마</button><button type="button" class="chip" data-v="movie">영화</button><button type="button" class="chip" data-v="game">게임</button><button type="button" class="chip" data-v="mobile">모바일 게임</button><button type="button" class="chip" data-v="act">활동</button></div></div>
     <div class="fld"><span>장르 <small class="mute">여러 개 골라도 돼요</small></span><div class="segs" id="fGenres"></div></div>
     
     <div class="fld"><span>상태</span><div class="segs" data-k="status"><button type="button" class="chip" data-v="want">하고 싶음</button><button type="button" class="chip" data-v="doing">하는 중</button><button type="button" class="chip" data-v="done">다 했음</button></div></div>
@@ -152,10 +152,30 @@
     <label class="fld"><span>TMDB API 읽기 액세스 토큰 <small class="mute">드라마·영화 표지</small></span><input id="sTmdb" placeholder="eyJhbGciOi…"></label>
     <label class="fld"><span>RAWG API 키 <small class="mute">게임 표지</small></span><input id="sRawg" placeholder="32자리 키"></label>
     <label class="check"><input type="checkbox" id="sAuto"> 새로 담을 때 표지·정보 자동으로 채우기</label>
+    <div class="fld"><span>폰 게임</span><div class="segs"><button type="button" class="chip" id="impBtn">폰 게임 가져오기</button></div></div>
     <div class="fld"><span>백업</span><div class="segs"><button type="button" class="chip" id="expBtn">JSON 내보내기</button><label class="chip">JSON 가져오기<input type="file" accept="application/json,.json" id="impFile" hidden></label></div></div>
     <p class="mute small" id="who"></p>
     <div class="acts"><button type="button" class="btn del" id="logoutBtn">로그아웃</button><span class="r"><button type="button" class="btn" id="setClose">닫기</button><button class="btn pri">저장</button></span></div>
   </form>
+</div>
+
+<!-- 폰 게임 가져오기 -->
+<div class="dlg" id="impDlg" role="dialog" aria-modal="true" aria-labelledby="impT">
+  <div class="sheet">
+    <h2 id="impT">폰 게임 가져오기</h2>
+    <p class="mute small" id="impMsg"></p>
+    <ol class="imphow small mute">
+      <li><b>공유:</b> AppShelf에서 목록을 텍스트로 공유 → <b>짬 나면</b> (홈 화면에 추가한 경우)</li>
+      <li><b>붙여넣기:</b> 아래 칸에 붙여넣고 "목록 읽기"</li>
+      <li><b>파일:</b> AppShelf·AppList로 저장한 JSON·CSV 파일 고르기</li>
+    </ol>
+    <textarea id="impText" class="imptext" placeholder="여기에 앱 목록 붙여넣기"></textarea>
+    <div class="segs" style="margin:8px 0 12px"><button type="button" class="chip" id="impParse">목록 읽기</button><label class="chip">파일 고르기<input type="file" id="impFile" accept=".json,.csv,.txt,.md,text/*,application/json" hidden></label>
+      <label class="check" style="margin:0 0 0 auto"><input type="checkbox" id="impOnly" checked> 게임만 보기</label></div>
+    <div class="implist" id="impList"></div>
+    <p class="small" id="impGone" hidden></p>
+    <div class="acts"><span></span><span class="r"><button type="button" class="btn" id="impClose">닫기</button><button type="button" class="btn pri" id="impGo" disabled>담기</button></span></div>
+  </div>
 </div>
 
 <div class="toast" id="toast" role="status"><span id="toastMsg"></span><button id="toastAct" hidden></button></div>

@@ -2,6 +2,7 @@
 //   ?src=gamepass (기본) : 한국 게임패스 게임 ID 목록
 //   ?src=netflix         : 넷플릭스 한국 주간 Top 10 (가장 최근 주)
 //   ?src=steam           : 스팀 최다 플레이 · 최고 판매 (한국 스토어 기준)
+//   ?src=play&pkgs=a,b  : 플레이스토어 앱 이름·아이콘·카테고리 (한 번에 60개까지)
 //   ?src=kino&ch=<채널>  : 키노라이츠 랭킹 상위 30 (kino=전체, boxoffice, netflix, tving, coupangplay, wavve, disneyplus, watcha)
 // 저장은 하지 않고, 따뜻한 인스턴스에서만 잠깐 메모리 캐시.
 
@@ -95,6 +96,37 @@ const kino = (ch: string) => cached('kino:' + ch, 6 * 3600e3, async () => {
   return { ch, updated: new Date().toISOString(), items };
 });
 
+/* 플레이스토어 앱 정보 — 패키지 이름으로 이름·아이콘·카테고리 조회 (폰 게임 가져오기용) */
+const PKG_RE = /^[A-Za-z][\w]*(\.[A-Za-z_][\w]*)+$/;
+const unent = (s: string) => s.replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+async function playOne(pkg: string) {
+  const key = 'play:' + pkg, hit = mem.get(key);
+  if (hit && Date.now() - hit.t < 24 * 3600e3) return hit.v;
+  let v: unknown = null;
+  for (const gl of ['KR', 'US']) {
+    const r = await fetch(`https://play.google.com/store/apps/details?id=${encodeURIComponent(pkg)}&hl=ko&gl=${gl}`, { headers: { 'Accept-Language': 'ko-KR' } });
+    if (r.status === 404) continue;
+    if (!r.ok) break;
+    const h = await r.text();
+    let name = '', cat = '', icon = '';
+    const ld = h.match(/<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/);
+    if (ld) { try { const j = JSON.parse(ld[1]); name = j.name || ''; cat = j.applicationCategory || ''; icon = j.image || ''; } catch { /* 무시 */ } }
+    if (!name) name = (h.match(/<meta property="og:title" content="([^"]+)"/)?.[1] || '').replace(/\s*-\s*Google Play.*$/, '');
+    if (!icon) icon = h.match(/<meta property="og:image" content="([^"]+)"/)?.[1] || '';
+    v = { name: unent(name), cat, icon };
+    break;
+  }
+  mem.set(key, { t: Date.now(), v });
+  return v;
+}
+async function play(pkgs: string[]) {
+  const list = [...new Set(pkgs.filter(p => PKG_RE.test(p)))].slice(0, 60), apps: Record<string, unknown> = {};
+  for (let i = 0; i < list.length; i += 6) {
+    await Promise.all(list.slice(i, i + 6).map(async p => { try { apps[p] = await playOne(p); } catch { apps[p] = null; } }));
+  }
+  return { apps };
+}
+
 /* 스팀 */
 async function steamName(appid: number) {
   try {
@@ -123,6 +155,7 @@ Deno.serve(async (req) => {
   try {
     if (src === 'netflix') return json(await netflix(), 200, 43200);
     if (src === 'steam') return json(await steam());
+    if (src === 'play') return json(await play((u.searchParams.get('pkgs') || '').split(',')), 200, 86400);
     if (src === 'kino') return json(await kino(u.searchParams.get('ch') || 'kino'));
     return json(await gamepass());
   } catch (e) {

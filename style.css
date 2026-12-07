@@ -226,3 +226,16 @@ details.done summary{cursor:pointer;font-weight:700;min-height:44px;display:flex
   .recNote,.hint{display:none}
   .filters{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.filters::-webkit-scrollbar{display:none}.filters .chip{flex:none}.search{flex:1 0 120px}
 }
+
+/* 폰 게임 가져오기 */
+.imphow{margin:4px 0 10px;padding-left:18px;display:grid;gap:2px}
+.imptext{width:100%;min-height:70px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);padding:10px;font-size:14px;resize:vertical}
+.implist{display:grid;gap:2px;max-height:46vh;overflow:auto;border-top:1px solid var(--line)}
+.implist:empty{display:none}
+.irow{display:flex;gap:10px;align-items:center;padding:8px 4px;border-bottom:1px solid var(--line);cursor:pointer;min-height:52px}
+.irow input{width:20px;height:20px;flex:none}
+.irow img,.irow .noicon{width:36px;height:36px;border-radius:9px;flex:none;object-fit:cover;background:var(--line)}
+.irow .it{display:grid;min-width:0}.irow b{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.irow small{color:var(--mute);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.irow.had{opacity:.5}
+.btn[disabled]{opacity:.5;cursor:default}
