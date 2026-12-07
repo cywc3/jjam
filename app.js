@@ -813,9 +813,28 @@ async function loadKino(ch, ottKey) {
     out.push(it);
   }));
   out.sort((a, b) => a.order - b.order);
-  await withWhere(out.filter(i => i.src === 'tmdb'));
-  if (ottKey) for (const i of out) if (!i.where.includes(ottKey)) i.where.unshift(ottKey);
+  const [, seen] = await Promise.all([withWhere(out.filter(i => i.src === 'tmdb')), kinoWhere()]);
+  for (const i of out) {
+    // TMDB(저스트워치)에 아직 없는 신작은 키노라이츠 OTT별 순위에 올라 있는지로 보충
+    const extra = seen.get(norm(i.title)) || [];
+    if (ottKey) extra.unshift(ottKey);
+    for (const k of extra) if (!i.where.includes(k)) i.where.push(k);
+    i.where = i.where.filter(k => k !== 'rent' || i.where.length === 1);
+  }
   return out;
+}
+// 키노라이츠 OTT별·박스오피스 순위를 모아 "제목 → 볼 수 있는 곳" 지도 만들기 (6시간 캐시)
+let kwP = null, kwAt = 0;
+function kinoWhere() {
+  if (kwP && Date.now() - kwAt < 6 * 3600e3) return kwP;
+  kwAt = Date.now();
+  return kwP = Promise.all([...Object.entries(KINO_SLUG), ['theater', 'boxoffice']].map(async ([k, slug]) => {
+    try { return [k, (await fnCall('kino&ch=' + slug)).items.map(x => norm(x.title))]; } catch (e) { return [k, []]; }
+  })).then(rows => {
+    const m = new Map();
+    for (const [k, titles] of rows) for (const t of titles) { if (!m.has(t)) m.set(t, []); m.get(t).push(k); }
+    return m;
+  });
 }
 
 // 2단 구조: 출처(그룹) → 세부 기준
@@ -855,7 +874,7 @@ function renderSubs() {
 }
 function dcard(it, n) {
   const on = avail(it), had = inMine(it.title);
-  const where = it.type === 'game' && !gp ? '' : `<div class="where">${it.where.length ? it.where.map(k => k === 'rent' ? '<span>대여·구매만</span>' : `<span class="${subs().includes(k) ? 'on' : ''}" style="--c:${OTTK[k].c}">${OTTK[k].name}</span>`).join('') : (it.type === 'game' ? '<span>게임패스 없음</span>' : '<span>국내 스트리밍 없음</span>')}</div>`;
+  const where = it.type === 'game' && !gp ? '' : `<div class="where">${it.where.length ? it.where.map(k => k === 'rent' ? '<span>대여·구매만</span>' : k === 'theater' ? '<span class="on" style="--c:#7a5af8">극장 상영 중</span>' : !OTTK[k] ? '' : `<span class="${subs().includes(k) ? 'on' : ''}" style="--c:${OTTK[k].c}">${OTTK[k].name}</span>`).join('') : (it.type === 'game' ? '<span>게임패스 없음</span>' : '<span>국내 스트리밍 없음</span>')}</div>`;
   return `<div class="dcard ${on ? '' : 'off'} ${it.type === 'game' && !it.poster ? 'wide' : ''}">
     <div class="dimg" style="${safeUrl(it.img) ? `background-image:url('${safeUrl(it.img)}')` : ''}"><span class="drank">${esc(it.rank || n)}</span>
       <button type="button" class="dadd" data-dadd="${esc(it.src + ':' + it.type + ':' + it.id)}" ${had ? 'disabled' : ''}>${had ? '담음 ✓' : '+ 담기'}</button></div>
