@@ -2,6 +2,7 @@
 //   ?src=gamepass (기본) : 한국 게임패스 게임 ID 목록
 //   ?src=netflix         : 넷플릭스 한국 주간 Top 10 (가장 최근 주)
 //   ?src=steam           : 스팀 최다 플레이 · 최고 판매 (한국 스토어 기준)
+//   ?src=kino&ch=<채널>  : 키노라이츠 랭킹 상위 30 (kino=전체, boxoffice, netflix, tving, coupangplay, wavve, disneyplus, watcha)
 // 저장은 하지 않고, 따뜻한 인스턴스에서만 잠깐 메모리 캐시.
 
 const cors = {
@@ -67,6 +68,33 @@ const netflix = () => cached('nf', 12 * 3600e3, async () => {
   };
 });
 
+/* 키노라이츠 랭킹 — 공개 랭킹 페이지(robots.txt 허용 경로)의 HTML에 담긴 상위 순위만 읽음. 하루 수 회 이하. */
+const KINO_CH = new Set(['kino', 'boxoffice', 'netflix', 'tving', 'coupangplay', 'wavve', 'disneyplus', 'watcha']);
+const kino = (ch: string) => cached('kino:' + ch, 6 * 3600e3, async () => {
+  if (!KINO_CH.has(ch)) throw new Error('unknown channel');
+  const r = await fetch(`https://kinolights.com/ranking/${ch}`, { headers: { 'User-Agent': 'Mozilla/5.0 (personal watchlist; jjam)', 'Accept-Language': 'ko-KR' } });
+  if (!r.ok) throw new Error('kinolights ' + r.status);
+  // Next.js 페이지 안의 데이터 문자열은 따옴표가 \" 로 이스케이프되어 있음
+  const html = (await r.text()).replace(/\\\\"/g, '"').replace(/\\"/g, '"');
+  const chunks = html.split('"__typename":"RankedContent"').slice(1);
+  const seen = new Set<string>(), items: unknown[] = [];
+  for (const c of chunks) {
+    const head = c.match(/"content":\{"__typename":"(\w+)","id":"(\d+)"/);
+    const title = c.match(/"titleKr":"([^"]+)"/);
+    if (!head || !title || seen.has(head[2])) continue;
+    seen.add(head[2]);
+    const delta = c.match(/"delta":(-?\d+|null)/), isNew = c.match(/"isNew":(true|false)/);
+    items.push({
+      rank: items.length + 1, kinoId: head[2], type: /movie/i.test(head[1]) ? 'movie' : 'tv',
+      title: title[1].replace(/\\u([0-9a-f]{4})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))),
+      delta: delta && delta[1] !== 'null' ? +delta[1] : null, isNew: isNew?.[1] === 'true',
+    });
+    if (items.length >= 30) break;
+  }
+  if (!items.length) throw new Error('kinolights: 순위를 읽지 못했어요 (페이지 구조 변경?)');
+  return { ch, updated: new Date().toISOString(), items };
+});
+
 /* 스팀 */
 async function steamName(appid: number) {
   try {
@@ -91,10 +119,11 @@ const steam = () => cached('st', 6 * 3600e3, async () => {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
-  const src = new URL(req.url).searchParams.get('src') || 'gamepass';
+  const u = new URL(req.url), src = u.searchParams.get('src') || 'gamepass';
   try {
     if (src === 'netflix') return json(await netflix(), 200, 43200);
     if (src === 'steam') return json(await steam());
+    if (src === 'kino') return json(await kino(u.searchParams.get('ch') || 'kino'));
     return json(await gamepass());
   } catch (e) {
     return json({ error: String(e) }, 502, 0);

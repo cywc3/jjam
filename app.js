@@ -681,14 +681,40 @@ async function loadOtt(key, mode = 'new') {
   const other = pick(tvAll, mvAll, 40).filter(([x, t]) => x.original_language !== 'ko' && !seen.has(t + x.id)).slice(0, 24 - ko.length >= 8 ? 24 - ko.length : 8);
   return withWhere([...ko, ...other].map(([x, t]) => tmdbItem(x, t)));
 }
+// 키노라이츠 랭킹: 함수가 순위·한글 제목만 넘겨주고, 표지·볼 곳은 TMDB에서 맞춰 붙임
+const KINO_SLUG = { netflix: 'netflix', disney: 'disneyplus', coupang: 'coupangplay', tving: 'tving', wavve: 'wavve', watcha: 'watcha' };
+async function matchKo(title, type) {
+  const r = (await tmdb(`/search/${type}?query=${encodeURIComponent(title)}&language=ko-KR`)).results || [];
+  if (!r.length) return null;
+  const sc = x => similar(x.name || x.title, title) * 100 + (x.original_language === 'ko' ? 5 : 0) + Math.min(5, (x.popularity || 0) / 20);
+  return r.slice(0, 8).sort((a, b) => sc(b) - sc(a))[0];
+}
+async function loadKino(ch, ottKey) {
+  const d = await fnCall('kino&ch=' + ch), out = [];
+  await Promise.all(d.items.map(async x => {
+    let it;
+    try { const m = await matchKo(x.title, x.type); if (m) it = tmdbItem(m, x.type); } catch (e) { }
+    it ||= { src: 'kino', type: x.type, id: x.kinoId, title: x.title, year: '', img: '', big: '', overview: '', desc: '', genre_ids: [], where: [] };
+    it.title = x.title; // 키노라이츠 한글 제목 그대로
+    it.rank = `${x.rank}위`; it.order = x.rank;
+    const mv = x.isNew ? 'NEW' : x.delta > 0 ? `▲${x.delta}` : x.delta < 0 ? `▼${-x.delta}` : '';
+    it.overview = `키노라이츠 ${x.rank}위${mv ? ' · ' + mv : ''} · ` + (it.overview || '');
+    out.push(it);
+  }));
+  out.sort((a, b) => a.order - b.order);
+  await withWhere(out.filter(i => i.src === 'tmdb'));
+  if (ottKey) for (const i of out) if (!i.where.includes(ottKey)) i.where.unshift(ottKey);
+  return out;
+}
+
 // 2단 구조: 출처(그룹) → 세부 기준
 const groups = () => {
   const ott = subs().filter(k => OTTK[k] && !OTTK[k].game).map(k => ({
     id: k, g: 'tv', b: OTTK[k].name,
-    items: [...(k === 'netflix' ? [{ k: 'nf', b: '한국 Top 10' }] : []), { k: `ott:${k}:new`, b: '최신작' }, { k: `ott:${k}:all`, b: '전체 인기' }]
+    items: [...(KINO_SLUG[k] ? [{ k: `kino:${KINO_SLUG[k]}:${k}`, b: '키노라이츠 순위' }] : []), ...(k === 'netflix' ? [{ k: 'nf', b: '공식 Top 10' }] : []), { k: `ott:${k}:new`, b: '최신작' }, { k: `ott:${k}:all`, b: '전체 인기' }]
   }));
   return [...ott,
-    { id: 'korea', g: 'tv', b: '한국 작품', items: [...(subs().includes('netflix') ? [] : [{ k: 'nf', b: '넷플릭스 Top 10' }]), { k: 'kdrama', b: '드라마·예능' }, { k: 'kmovie', b: '영화' }] },
+    { id: 'korea', g: 'tv', b: '한국 전체', items: [{ k: 'kino:kino:', b: '통합 순위' }, { k: 'kino:boxoffice:', b: '박스오피스' }, ...(subs().includes('netflix') ? [] : [{ k: 'nf', b: '넷플릭스 Top 10' }]), { k: 'kdrama', b: '한국 드라마·예능' }, { k: 'kmovie', b: '한국 영화' }] },
     { id: 'taste', g: 'tv', b: '내 취향', items: [{ k: 'taste', b: '비슷한 작품' }] },
     { id: 'world', g: 'tv', b: '전 세계 화제', items: [{ k: 'trend', b: '이번 주' }] },
     { id: 'gpg', g: 'game', b: '게임패스', items: [{ k: 'gpHot', b: '인기작' }, { k: 'gp', b: '최근 출시' }] },
@@ -698,6 +724,8 @@ const groups = () => {
   ];
 };
 const secInfo = k => {
+  const km = k.match(/^kino:(\w+):(\w*)$/);
+  if (km) return { k, t: km[1] === 'kino' ? '키노라이츠 통합 순위' : km[1] === 'boxoffice' ? '키노라이츠 박스오피스' : `${OTTK[km[2]]?.name || ''} 키노라이츠 순위`, s: '국내 OTT·극장 통합 랭킹 · 랭킹 출처 키노라이츠' };
   const m = k.match(/^ott:(\w+):(new|all)$/);
   if (m) return { k, t: `${OTTK[m[1]].name} ${m[2] === 'new' ? '최신작' : '전체 인기'}`, s: m[2] === 'new' ? '최근 6개월 방영 시리즈 · 최근 1년 반 영화 · 한국 작품 먼저' : '인기순 · 한국 작품 먼저' };
   return SECS.find(x => x.k === k);
@@ -730,8 +758,8 @@ const secP = {}; // 섹션별 불러오기 (한 번만, 6시간 유지)
 function loadSec(k) {
   if (secP[k] && Date.now() - secP[k].t < 6 * 36e5) return secP[k].p;
   dData.pending.add(k);
-  const om = k.match(/^ott:(\w+):(new|all)$/);
-  const fn = LOADERS[k] || (om ? () => loadOtt(om[1], om[2]) : null);
+  const om = k.match(/^ott:(\w+):(new|all)$/), km = k.match(/^kino:(\w+):(\w*)$/);
+  const fn = LOADERS[k] || (om ? () => loadOtt(om[1], om[2]) : km ? () => loadKino(km[1], km[2] || null) : null);
   if (!fn) return Promise.reject(new Error('unknown'));
   const p = fn().then(v => { dData.L[k] = v; dData.errs[k] = ''; return v; })
     .catch(e => { dData.L[k] = []; dData.errs[k] = e.message; delete secP[k]; throw e; })
