@@ -477,12 +477,12 @@ function watchaUrl(title) {
   const s = seenOf(title);
   return s?.id && (s.exact || s.part) ? `https://pedia.watcha.com/ko-KR/contents/${encodeURIComponent(s.id)}` : searchUrl(title);
 }
-// 검색 페이지는 왓챠 앱이 가로채면 홈으로만 가서, 안드로이드에서는 지금 브라우저로 열기
+// 폰에선 왓챠 앱이 검색 주소를 가로채 홈만 열어서, 구글에서 왓챠 작품 페이지를 찾게 함
+// (작품 페이지 링크는 앱에서도 그 작품으로 열림)
 function searchUrl(title) {
   const q = encodeURIComponent(title).replace(/%20/g, '+');
   if (!isAndroid) return `https://pedia.watcha.com/ko/search?query=${q}`;
-  const pkg = /SamsungBrowser/i.test(navigator.userAgent) ? 'com.sec.android.app.sbrowser' : 'com.android.chrome';
-  return `intent://pedia.watcha.com/ko/search?query=${q}#Intent;scheme=https;package=${pkg};end`;
+  return `https://www.google.com/search?q=${q}+site%3Apedia.watcha.com`;
 }
 $('#fGenres').addEventListener('click', e => {
   const b = e.target.closest('[data-g]'); if (!b) return; const g = b.dataset.g;
