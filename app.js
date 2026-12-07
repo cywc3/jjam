@@ -47,7 +47,7 @@ function poster(it, extra = '') {
   const bg = u ? `background-image:url('${u}')` : `background:linear-gradient(150deg,${c[hash(it.id) % 3]},${c[(hash(it.id) + 1) % 3]})`;
   const dd = daysTo(it.due); let due = '';
   const as = airState(it);
-  if (as) due = as.kind === 'new' ? `<span class="tag new">새 화 ${as.n}개</span>` : as.kind === 'newSeason' ? `<span class="tag new">시즌 ${as.s} 시작</span>` : `<span class="tag">${nextLabel(as.next)}</span>`;
+  if (as) due = as.kind === 'new' ? `<span class="tag new">새 화 ${as.n}개</span>` : as.kind === 'newSeason' ? `<span class="tag new">시즌 ${as.s} 시작</span>` : as.kind === 'seasonDone' ? `<span class="tag">${as.ended ? '종영' : '시즌 끝'} · 다 봤어요?</span>` : `<span class="tag">${nextLabel(as.next)}</span>`;
   else if (it.status === 'paused') due = '<span class="tag">하다 말았음</span>';
   else if (dd !== null && it.status !== 'done') due = dd < 0 ? '<span class="tag due">기한 지남</span>' : dd <= 30 ? `<span class="tag due">${dd === 0 ? '오늘까지' : 'D-' + dd}</span>` : '';
   const pl = it.pkg && /^[\w.]+$/.test(it.pkg) && isAndroid ? `<button class="plus" data-launch="${esc(it.pkg)}" aria-label="${esc(it.title)} 실행">▶ 실행</button>`
@@ -59,7 +59,7 @@ function poster(it, extra = '') {
   </div>`;
 }
 /* ---------- 매주 나오는 시리즈: TMDB 방영 정보로 '새 화 기다리는 중' 가려내기 ---------- */
-let air = (() => { try { return JSON.parse(localStorage.getItem('jjam-air') || '{}'); } catch (e) { return {}; } })();
+let air = (() => { try { return JSON.parse(localStorage.getItem('jjam-air2') || '{}'); } catch (e) { return {}; } })();
 const isTmdbTv = i => i.type === 'tv' && i.ref?.src === 'tmdb' && i.ref.type === 'tv';
 // 내가 보는 시즌·화: 제목/진도의 "시즌 n", 진도의 마지막 숫자
 function myPos(it) {
@@ -77,11 +77,16 @@ function airState(it) {
   if (a.last.s < season) return a.next ? { kind: 'wait', next: a.next } : null;
   if (!me.ep) return null;
   if (me.ep < a.last.e) return { kind: 'new', n: a.last.e - me.ep };
-  return a.next || a.returning ? { kind: 'wait', next: a.next } : null;
+  if (a.next) return { kind: 'wait', next: a.next };
+  // 다음 화 정보가 없을 때: 최근 2주 안에 방영했으면 매주 방송으로 보고 날짜 짐작, 아니면 시즌 끝
+  const ago = a.last.d ? (Date.now() - new Date(a.last.d + 'T00:00:00')) / 864e5 : 99;
+  const full = a.last.of && a.last.e >= a.last.of;
+  if (ago <= 14 && !(full && !a.returning)) { const d = new Date(a.last.d + 'T00:00:00'); while (d < new Date(new Date().toDateString())) d.setDate(d.getDate() + 7); return { kind: 'wait', next: { d: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, guess: true } }; }
+  return { kind: 'seasonDone', ended: !a.returning };
 }
 const isWaiting = i => airState(i)?.kind === 'wait';
 const WD = '일월화수목금토';
-const nextLabel = n => { if (!n?.d) return '다음 화 미정'; const d = new Date(n.d + 'T00:00:00'); return `다음 화 ${d.getMonth() + 1}/${d.getDate()}(${WD[d.getDay()]})`; };
+const nextLabel = n => { if (!n?.d) return '다음 화 미정'; const d = new Date(n.d + 'T00:00:00'); return `다음 화 ${d.getMonth() + 1}/${d.getDate()}(${WD[d.getDay()]})${n.guess ? '쯤' : ''}`; };
 let airBusy = false;
 async function loadAir() {
   if (airBusy || !settings.tmdb) return; airBusy = true; let changed = false;
@@ -91,12 +96,13 @@ async function loadAir() {
       try {
         const d = await tmdb(`/tv/${i.ref.id}?language=ko-KR`);
         const L = d.last_episode_to_air, N = d.next_episode_to_air;
-        air[i.ref.id] = { t: Date.now(), last: L ? { s: L.season_number, e: L.episode_number, d: L.air_date } : null, next: N ? { s: N.season_number, e: N.episode_number, d: N.air_date } : null, returning: d.status === 'Returning Series' };
+        const sc = L && (d.seasons || []).find(x => x.season_number === L.season_number)?.episode_count;
+        air[i.ref.id] = { t: Date.now(), last: L ? { s: L.season_number, e: L.episode_number, d: L.air_date, of: sc || 0 } : null, next: N ? { s: N.season_number, e: N.episode_number, d: N.air_date } : null, returning: d.status === 'Returning Series' || d.status === 'In Production', status: d.status, name: d.name };
         changed = true;
       } catch (e) { }
     }));
   } finally { airBusy = false; }
-  if (changed) { try { localStorage.setItem('jjam-air', JSON.stringify(air)); } catch (e) { } render(); }
+  if (changed) { try { localStorage.setItem('jjam-air2', JSON.stringify(air)); } catch (e) { } render(); if (editId && items.get(editId)) airNote(items.get(editId)); }
 }
 // 내 목록 / 같이 보는 목록: 항목의 list가 'together'면 같이 보는 목록에만 보임
 let curList = 'mine';
@@ -553,6 +559,18 @@ for (const g of form.querySelectorAll('.segs[data-k]')) g.addEventListener('clic
   if (g.dataset.k === 'kind') { ev.type = { drama: 'tv', movie: 'tv', game: 'game', mobile: 'game', act: 'act' }[ev.kind]; drawFormGenres(); drawStars(); }
 });
 /* ---------- 별점: 같은 별을 다시 누르면 반 개 ---------- */
+// 편집 창에 TMDB 방영 정보 보여 주기 (왜 '새 화'·'기다리는 중'이 그렇게 나오는지 확인용)
+function airNote(it) {
+  const el = $('#fAir'); if (!el) return;
+  if (it.type !== 'tv' || ev.kind === 'movie') { el.hidden = true; return; }
+  el.hidden = false;
+  if (!isTmdbTv(it)) { el.textContent = 'TMDB 작품과 연결이 안 돼 있어서 방영 정보를 못 봐요. 아래 "표지 고르기"에서 TV·영화로 골라 주면 연결돼요.'; return; }
+  const a = air[it.ref.id];
+  if (!a) { el.textContent = 'TMDB 방영 정보를 불러오는 중…'; if (it.status === 'doing') setTimeout(loadAir, 100); return; }
+  if (!a.last) { el.textContent = 'TMDB에 방영된 회차 정보가 아직 없어요.'; return; }
+  const me = myPos(it);
+  el.textContent = `TMDB: 시즌 ${a.last.s} · ${a.last.e}화까지 방영${a.last.of ? `(전 ${a.last.of}화)` : ''} · 마지막 ${a.last.d || '?'} · ${a.next ? nextLabel(a.next) : '다음 화 정보 없음'} · ${a.returning ? '방영 중' : a.status === 'Ended' ? '종영' : a.status || ''} / 내 진도: ${me.season ? `시즌 ${me.season} ` : ''}${me.ep ? me.ep + '화' : '숫자 없음'}`;
+}
 function drawStars() {
   const r = ev.rating || 0;
   $('#fStars').innerHTML = [1, 2, 3, 4, 5].map(n => `<button type="button" class="star ${r >= n ? 'on' : r >= n - 0.5 ? 'half' : ''}" data-star="${n}" aria-label="${n}점">★</button>`).join('')
@@ -605,7 +623,7 @@ function fillForm(it, metaOnly) {
   drawFormGenres();
   if (!metaOnly) { ev.status = it.status; ev.rating = it.rating || 0; ev.list = it.list === 'together' ? 'together' : 'mine'; }
   for (const g of form.querySelectorAll('.segs[data-k]')) seg(g, ev[g.dataset.k]);
-  $('#fWhy').value = it.why || ''; drawStars();
+  $('#fWhy').value = it.why || ''; drawStars(); airNote(it);
   if (!metaOnly) { $('#fTitle').value = it.title; $('#fProg').value = it.prog || ''; $('#fDue').value = it.due || ''; }
 }
 function openEdit(id, focusPicker) {
