@@ -237,7 +237,19 @@ async function searchApps(query) {
     meta: { type: 'game', sub: 'mobile', genres: [...new Set((x.genres || []).map(g => AS_G[g]).filter(Boolean))].slice(0, 3), setTitle: true }
   }));
 }
-const SEARCH = { tv: searchTV, game: searchRAWG, mobile: searchApps, act: searchPhotos };
+// 위키백과 대표 이미지 (한국어 + 영어 위키, 키 불필요)
+async function searchWiki(query) {
+  const one = async (lang, q) => {
+    const r = await fetch(`https://${lang}.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=8&prop=pageimages&piprop=thumbnail&pithumbsize=600&format=json&origin=*`);
+    const j = await r.json();
+    return Object.values(j.query?.pages || {}).sort((a, b) => a.index - b.index).filter(p => p.thumbnail?.source)
+      .map(p => ({ img: p.thumbnail.source, thumb: p.thumbnail.source, name: p.title, sub: lang === 'ko' ? '한국어 위키백과' : '영어 위키백과', meta: {} }));
+  };
+  const enQ = /[가-힣]/.test(query) ? ((await koToEn(query))[0] || query) : query;
+  const [ko, en] = await Promise.all([one('ko', query).catch(() => []), one('en', enQ).catch(() => [])]);
+  const seen = new Set(); return [...ko, ...en].filter(x => !seen.has(x.img) && seen.add(x.img)).slice(0, 12);
+}
+const SEARCH = { tv: searchTV, game: searchRAWG, mobile: searchApps, wiki: searchWiki, act: searchPhotos };
 
 let lastResults = [];
 async function runPicker() {
@@ -425,6 +437,12 @@ $('#fGenres').addEventListener('click', e => {
 });
 $('#pSrc').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; pSrc = b.dataset.s; seg($('#pSrc'), pSrc, 'data-s'); runPicker(); });
 $('#pGo').addEventListener('click', runPicker);
+// 구글 이미지 검색을 새 탭으로 (사람이 직접 골라 복사 → 붙여넣기)
+function syncFind() {
+  const it = items.get(editId), extra = { mobile: '게임 아이콘', game: '게임', drama: '포스터', movie: '포스터', act: '' }[it ? kindOf(it) : ''] || '';
+  $('#fFind').href = 'https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(($('#pq').value || it?.title || '') + ' ' + extra);
+}
+$('#pq').addEventListener('input', syncFind);
 $('#pq').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); runPicker(); } });
 function syncPrev() {
   const it = items.get(editId); if (!it) return; const u = safeUrl(it.img);
@@ -446,7 +464,8 @@ function fillForm(it, metaOnly) {
 function openEdit(id, focusPicker) {
   const it = items.get(id); if (!it) return; editId = id;
   fillForm(it);
-  pSrc = kindOf(it) === 'mobile' ? 'mobile' : it.type; $('#pq').value = pSrc === 'mobile' && it.pkg ? cleanName(it.title, it.pkg) : it.title; seg($('#pSrc'), pSrc, 'data-s'); $('#pgrid').innerHTML = ''; lastResults = [];
+  pSrc = kindOf(it) === 'mobile' ? 'mobile' : it.type; $('#pq').value = pSrc === 'mobile' && it.pkg ? cleanName(it.title, it.pkg) : it.title; seg($('#pSrc'), pSrc, 'data-s');
+  syncFind(); $('#pgrid').innerHTML = ''; lastResults = [];
   syncPrev(); $('#delBtn').textContent = '삭제'; $('#delBtn').dataset.sure = '';
   $('#dlg').classList.add('on');
   if (focusPicker) runPicker(); else setTimeout(() => $('#fTitle').focus(), 30);
