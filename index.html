@@ -60,10 +60,9 @@
     <h1 id="h-now">지금 짬이 났다면,</h1>
     <div class="ask">
       <div>
-        <div class="q" id="qTime" role="group" aria-label="시간"><b>시간은?</b>
-          <button class="chip" data-v="1" aria-pressed="false">30분 정도</button><button class="chip" data-v="2" aria-pressed="true">2시간쯤</button><button class="chip" data-v="3" aria-pressed="false">하루 종일</button></div>
-        <div class="q" id="qMood" role="group" aria-label="기분"><b>기분은?</b>
-          <button class="chip" data-v="1" aria-pressed="true">피곤해</button><button class="chip" data-v="2" aria-pressed="false">그럭저럭</button><button class="chip" data-v="3" aria-pressed="false">의욕 넘침</button></div>
+        <div class="q" id="qKind" role="group" aria-label="종류"><b>뭐 할까?</b>
+          <button class="chip" data-v="all" aria-pressed="true">아무거나</button><button class="chip" data-v="drama" aria-pressed="false">드라마</button><button class="chip" data-v="movie" aria-pressed="false">영화</button><button class="chip" data-v="game" aria-pressed="false">게임</button><button class="chip" data-v="act" aria-pressed="false">활동</button></div>
+        <div class="q" id="qGenre" role="group" aria-label="장르" hidden></div>
       </div>
       <button class="pick" id="pickBtn">오늘 뭐하지? 하나만 뽑아줘</button>
     </div>
@@ -132,11 +131,9 @@
         <button type="button" class="chip" id="fNoImg">표지 빼기</button>
       </div>
     </div>
-    <div class="fld"><span>종류</span><div class="segs" data-k="type"><button type="button" class="chip" data-v="tv">TV·영화</button><button type="button" class="chip" data-v="game">게임</button><button type="button" class="chip" data-v="act">활동</button></div></div>
-    <div class="row2">
-      <div class="fld"><span>한 번에 걸리는 시간</span><div class="segs" data-k="time"><button type="button" class="chip" data-v="1">30분</button><button type="button" class="chip" data-v="2">2시간</button><button type="button" class="chip" data-v="3">하루</button></div></div>
-      <div class="fld"><span>필요한 에너지</span><div class="segs" data-k="energy"><button type="button" class="chip" data-v="1">가볍게</button><button type="button" class="chip" data-v="2">보통</button><button type="button" class="chip" data-v="3">빡세게</button></div></div>
-    </div>
+    <div class="fld"><span>종류</span><div class="segs" data-k="kind"><button type="button" class="chip" data-v="drama">드라마</button><button type="button" class="chip" data-v="movie">영화</button><button type="button" class="chip" data-v="game">게임</button><button type="button" class="chip" data-v="act">활동</button></div></div>
+    <div class="fld"><span>장르 <small class="mute">여러 개 골라도 돼요</small></span><div class="segs" id="fGenres"></div></div>
+    
     <div class="fld"><span>상태</span><div class="segs" data-k="status"><button type="button" class="chip" data-v="want">하고 싶음</button><button type="button" class="chip" data-v="doing">하는 중</button><button type="button" class="chip" data-v="done">다 했음</button></div></div>
     <label class="fld"><span>왜 보고 싶었더라?</span><textarea id="fWhy" placeholder="누가 추천했는지, 뭐에 끌렸는지"></textarea></label>
     <div class="row2">

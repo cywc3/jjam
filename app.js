@@ -8,10 +8,23 @@ const safeUrl = u => /^https:\/\/[^\s'"()<>\\]+$/.test(u || '') ? u : '';
 const SH = { tv: ['#ff5a3c', '#e8433a', '#ff7a45'], game: ['#4a5cff', '#5b3df5', '#2f7bff'], act: ['#13a06f', '#0e8f7a', '#3a9d4a'] };
 const TN = { tv: 'TV', game: '게임', act: '활동' }, TT = { 1: '30분', 2: '2시간', 3: '하루' }, EN = { 1: '가볍게', 2: '보통', 3: '빡세게' };
 const NEXT = { want: 'doing', doing: 'done', done: 'want' }, SL = { want: '하고 싶음', doing: '하는 중', done: '다 했음' };
+// 종류·장르 (뽑기 기준)
+const KIND = { drama: '드라마', movie: '영화', game: '게임', act: '활동' };
+const kindOf = it => it.type === 'game' ? 'game' : it.type === 'act' ? 'act' : (it.sub || (it.ref?.type === 'movie' ? 'movie' : 'drama'));
+const TMDB_G = { 28: '액션', 12: '모험', 16: '애니메이션', 35: '코미디', 80: '범죄', 99: '다큐', 18: '드라마', 10751: '가족', 14: '판타지', 36: '역사', 27: '공포', 10402: '음악', 9648: '미스터리', 10749: '로맨스', 878: 'SF', 53: '스릴러', 10752: '전쟁', 37: '서부', 10759: '액션', 10762: '키즈', 10763: '시사', 10764: '예능', 10765: 'SF', 10766: '드라마', 10767: '예능', 10768: '전쟁', 10770: '드라마' };
+const RAWG_G = { action: '액션', adventure: '어드벤처', 'role-playing-games-rpg': 'RPG', strategy: '전략', shooter: '슈팅', puzzle: '퍼즐', racing: '레이싱', sports: '스포츠', simulation: '시뮬레이션', platformer: '플랫폼', fighting: '격투', arcade: '아케이드', casual: '캐주얼', indie: '인디', family: '가족', 'board-games': '보드', card: '카드', educational: '교육', 'massively-multiplayer': 'MMO' };
+const GENRE_VOCAB = {
+  drama: ['드라마', '로맨스', '코미디', '액션', '스릴러', '범죄', '미스터리', '공포', 'SF', '판타지', '예능', '다큐', '애니메이션', '역사', '가족'],
+  movie: ['드라마', '로맨스', '코미디', '액션', '스릴러', '범죄', '미스터리', '공포', 'SF', '판타지', '다큐', '애니메이션', '역사', '가족', '모험', '음악'],
+  game: ['액션', '어드벤처', 'RPG', '전략', '슈팅', '퍼즐', '레이싱', '스포츠', '시뮬레이션', '격투', '플랫폼', '캐주얼', '인디', 'MMO', '보드', '카드'],
+  act: ['야외', '운동', '전시', '공연', '여행', '맛집', '모임', '취미', '배움'],
+};
+const genresTmdb = ids => [...new Set((ids || []).map(i => TMDB_G[i]).filter(Boolean))].slice(0, 4);
+const genresRawg = slugs => [...new Set((slugs || []).map(g => RAWG_G[g]).filter(Boolean))].slice(0, 4);
 
 const items = new Map();
 let sb = null, user = null, settings = { tmdb: '', rawg: '', auto: true };
-let addType = 'tv', filt = 'all', q = '', T = 2, M = 1, shuffle = 0, editId = null, pSrc = 'tv';
+let addType = 'tv', filt = 'all', q = '', K = 'all', G = 'all', shuffle = 0, editId = null, pSrc = 'tv';
 
 const pad = n => String(n).padStart(2, '0');
 const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
@@ -28,7 +41,7 @@ function poster(it, extra = '') {
   const pl = it.status === 'doing' && it.type === 'tv' ? `<button class="plus" data-plus="${esc(it.id)}" aria-label="${esc(it.title)} 다음 화 봤음">+1화</button>` : '';
   return `<div class="poster ${u ? 'img' : ''} ${extra}" role="button" tabindex="0" data-id="${esc(it.id)}" aria-label="${esc(it.title)}, ${SL[it.status]}. 탭하면 ${SL[NEXT[it.status]]}로" style="${bg}">
     <svg class="gl" aria-hidden="true"><use href="#g-${esc(it.type)}"/></svg>
-    <div class="tags"><span class="tag">${TN[it.type] || ''}</span>${due}<span class="tag">${TT[it.time] || ''}</span><span class="tag">${EN[it.energy] || ''}</span></div>
+    <div class="tags"><span class="tag">${KIND[kindOf(it)]}</span>${due}${(it.genres || []).filter(g => g !== KIND[kindOf(it)]).slice(0, 2).map(g => `<span class="tag">${esc(g)}</span>`).join('')}</div>
     <div style="${pl ? 'padding-right:64px' : ''}"><div class="ptitle">${esc(it.title)}</div>${it.prog && it.status === 'doing' ? `<span class="pprog">▶ ${esc(it.prog)}</span>` : ''}${it.why ? `<div class="pwhy">${esc(it.why)}</div>` : ''}</div>${pl}
   </div>`;
 }
@@ -36,14 +49,24 @@ const live = () => [...items.values()].filter(i => i.status !== 'done');
 const urgency = it => { const d = daysTo(it.due); return d === null ? 9999 : d; };
 function score(it) {
   let s = 0; if (it.status === 'doing') s += 30; const d = daysTo(it.due); if (d !== null && d >= 0 && d <= 21) s += 22 - d;
-  if (+it.time === T) s += 10; if (+it.energy === M) s += 5; return s + (hash(it.id + shuffle) % 7);
+  return s + (hash(it.id + shuffle) % 13);
 }
-const fits = () => live().filter(i => +i.time <= T && +i.energy <= M);
+const inKind = i => K === 'all' || kindOf(i) === K;
+const fits = () => live().filter(i => inKind(i) && (G === 'all' || (i.genres || []).includes(G)));
+// 장르 버튼: 지금 고른 종류 안에서 내 목록에 실제로 있는 장르만, 많은 순
+function renderGenres() {
+  const cnt = new Map(); for (const i of live().filter(inKind)) for (const g of i.genres || []) if (g !== KIND[K]) cnt.set(g, (cnt.get(g) || 0) + 1);
+  const list = [...cnt.entries()].sort((a, b) => b[1] - a[1]).slice(0, 14).map(x => x[0]);
+  if (G !== 'all' && !list.includes(G)) G = 'all';
+  $('#qGenre').hidden = !list.length;
+  $('#qGenre').innerHTML = '<b>장르는?</b>' + ['all', ...list].map(g => `<button class="chip" data-v="${esc(g)}" aria-pressed="${g === G}">${g === 'all' ? '아무거나' : esc(g)}</button>`).join('');
+}
 
 function renderRecs() {
+  renderGenres();
   const f = fits().sort((a, b) => score(b) - score(a)).slice(0, 3);
-  $('#recs').innerHTML = f.length ? f.map(i => poster(i)).join('') : `<div class="empty">${items.size ? '이 조건에 맞는 게 없어요. 시간이나 기분을 바꿔 보거나, 항목에 시간·에너지를 붙여 주세요.' : '위 입력칸에 보고 싶은 걸 하나 적어 보세요.'}</div>`;
-  const n = fits().length; $('#recNote').textContent = n > 3 ? `조건에 맞는 ${n}개 중 하던 것·마감 임박한 것부터 골랐어요.` : '';
+  $('#recs').innerHTML = f.length ? f.map(i => poster(i)).join('') : `<div class="empty">${items.size ? '이 조건에 맞는 게 없어요. 종류나 장르를 바꿔 보세요.' : '위 입력칸에 보고 싶은 걸 하나 적어 보세요.'}</div>`;
+  const n = fits().length; $('#recNote').textContent = n > 3 ? `조건에 맞는 ${n}개 중 하던 것·마감 임박한 것 먼저, 나머지는 그때그때 섞어서 골랐어요.` : '';
 }
 function renderShelf() {
   const d = live().filter(i => i.status === 'doing').sort((a, b) => (b.upd || 0) - (a.upd || 0));
@@ -125,7 +148,7 @@ async function searchTMDB(query) {
       img: 'https://image.tmdb.org/t/p/w500' + x.poster_path, thumb: 'https://image.tmdb.org/t/p/w185' + x.poster_path,
       name: x.title || x.name, sub: [(x.release_date || x.first_air_date || '').slice(0, 4), x.media_type === 'tv' ? '시리즈' : '영화'].filter(Boolean).join(' · '),
       ref: { src: 'tmdb', type: x.media_type, id: x.id },
-      meta: { type: 'tv', time: x.media_type === 'tv' && light ? 1 : 2, energy: light ? 1 : heavy ? 3 : 2, why: firstSentence(x.overview) }
+      meta: { type: 'tv', sub: x.media_type === 'movie' ? 'movie' : 'drama', genres: genresTmdb(x.genre_ids), time: x.media_type === 'tv' && light ? 1 : 2, energy: light ? 1 : heavy ? 3 : 2, why: firstSentence(x.overview) }
     };
   });
 }
@@ -186,7 +209,7 @@ async function searchRAWG(query) {
       img: x.background_image, thumb: x.background_image.replace('/media/games/', '/media/crop/600/400/games/'), wide: true,
       name: enToKo.get(norm(x.name)) || x.name, sub: [(x.released || '').slice(0, 4), enToKo.has(norm(x.name)) ? x.name : ''].filter(Boolean).join(' · '),
       ref: { src: 'rawg', type: 'game', id: x.id },
-      meta: { type: 'game', time: light ? 1 : heavy ? 3 : 2, energy: light ? 1 : heavy ? 3 : 2, why: (x.genres || []).map(v => v.name).slice(0, 3).join(' · ') }
+      meta: { type: 'game', genres: genresRawg(g), time: light ? 1 : heavy ? 3 : 2, energy: light ? 1 : heavy ? 3 : 2, why: (x.genres || []).map(v => v.name).slice(0, 3).join(' · ') }
     };
   });
 }
@@ -217,9 +240,10 @@ async function applyPick(id, x) {
   const m = x.meta || {}, ch = { img: x.img };
   if (m.why && (!it.why || it.whyAuto !== false)) { ch.why = m.why; ch.whyAuto = true; }
   if (it.metaAuto !== false) {
-    if (m.type) ch.type = m.type; if (m.time) ch.time = m.time; if (m.energy) ch.energy = m.energy;
+    if (m.type) ch.type = m.type; if (m.sub) ch.sub = m.sub; if (m.time) ch.time = m.time; if (m.energy) ch.energy = m.energy;
     if (m.type || m.time || m.energy) ch.metaAuto = true;
   }
+  if (m.genres?.length && it.genresAuto !== false) ch.genres = m.genres;
   await patch(id, ch);
   if (editId === id) fillForm(items.get(id), true);
 }
@@ -271,7 +295,7 @@ async function addFromSug(x) {
   if (!x) return; closeSug(); sugSeq++; $('#addInput').value = '';
   if (inMine(x.name)) return toast(`"${x.name}"은(는) 이미 목록에 있어요`);
   const m = x.meta || {};
-  const it = { id: newId(), title: x.name, type: m.type || addType, time: m.time || 2, energy: m.energy || 2, status: 'want', why: m.why || '', whyAuto: true, metaAuto: true, prog: '', due: '', img: x.img, ref: x.ref, created: Date.now() };
+  const it = { id: newId(), title: x.name, type: m.type || addType, sub: m.sub, genres: m.genres || [], time: m.time || 2, energy: m.energy || 2, status: 'want', why: m.why || '', whyAuto: true, metaAuto: true, prog: '', due: '', img: x.img, ref: x.ref, created: Date.now() };
   await put(it); toast(`"${x.name.slice(0, 20)}" 담았어요`, '자세히', () => openEdit(it.id));
 }
 
@@ -349,8 +373,8 @@ document.addEventListener('drop', e => {
 
 /* ---------- controls ---------- */
 function seg(group, val, attr = 'data-v') { for (const b of group.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.getAttribute(attr) === String(val))); }
-$('#qTime').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; T = +b.dataset.v; seg($('#qTime'), T); renderRecs(); });
-$('#qMood').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; M = +b.dataset.v; seg($('#qMood'), M); renderRecs(); });
+$('#qKind').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; K = b.dataset.v; G = 'all'; seg($('#qKind'), K); shuffle++; renderRecs(); });
+$('#qGenre').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; G = b.dataset.v; shuffle++; renderRecs(); });
 $('#filters').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; filt = b.dataset.f; seg($('#filters'), filt, 'data-f'); renderWall(); });
 $('#search').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); renderWall(); });
 $('#addType').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; addType = b.dataset.t; seg($('#addType'), addType, 'data-t'); });
@@ -373,7 +397,14 @@ $('#pickBtn').addEventListener('click', () => {
 
 /* ---------- edit dialog ---------- */
 const form = $('#edit'); let ev = {};
-for (const g of form.querySelectorAll('.segs[data-k]')) g.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; ev[g.dataset.k] = b.dataset.v; seg(g, b.dataset.v); });
+for (const g of form.querySelectorAll('.segs[data-k]')) g.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return; ev[g.dataset.k] = b.dataset.v; seg(g, b.dataset.v);
+  if (g.dataset.k === 'kind') { ev.type = { drama: 'tv', movie: 'tv', game: 'game', act: 'act' }[ev.kind]; drawFormGenres(); }
+});
+$('#fGenres').addEventListener('click', e => {
+  const b = e.target.closest('[data-g]'); if (!b) return; const g = b.dataset.g;
+  ev.genres = ev.genres.includes(g) ? ev.genres.filter(x => x !== g) : [...ev.genres, g]; drawFormGenres();
+});
 $('#pSrc').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; pSrc = b.dataset.s; seg($('#pSrc'), pSrc, 'data-s'); runPicker(); });
 $('#pGo').addEventListener('click', runPicker);
 $('#pq').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); runPicker(); } });
@@ -382,8 +413,13 @@ function syncPrev() {
   $('#fPrev').style.backgroundImage = u ? `url('${u}')` : ''; $('#fPrev').style.backgroundColor = u ? '' : (SH[it.type] || SH.tv)[0];
 }
 // 편집 창 칸 채우기. metaOnly면 표지 선택으로 바뀐 소개·종류·시간·에너지만 갱신
+function drawFormGenres() {
+  const voc = [...new Set([...(GENRE_VOCAB[ev.kind] || []), ...ev.genres])];
+  $('#fGenres').innerHTML = voc.map(g => `<button type="button" class="chip" data-g="${esc(g)}" aria-pressed="${ev.genres.includes(g)}">${esc(g)}</button>`).join('');
+}
 function fillForm(it, metaOnly) {
-  ev = { ...ev, type: it.type, time: String(it.time), energy: String(it.energy) };
+  ev = { ...ev, type: it.type, kind: kindOf(it), genres: [...(it.genres || [])] };
+  drawFormGenres();
   if (!metaOnly) ev.status = it.status;
   for (const g of form.querySelectorAll('.segs[data-k]')) seg(g, ev[g.dataset.k]);
   $('#fWhy').value = it.why || '';
@@ -418,9 +454,10 @@ document.addEventListener('paste', e => {
 form.addEventListener('submit', e => {
   e.preventDefault(); const it = items.get(editId); if (!it) return close();
   const why = $('#fWhy').value.trim();
-  const n = { ...it, title: $('#fTitle').value.trim() || it.title, type: ev.type, time: +ev.time, energy: +ev.energy, status: ev.status, why, prog: $('#fProg').value.trim(), due: $('#fDue').value };
+  const n = { ...it, title: $('#fTitle').value.trim() || it.title, type: ev.type, sub: ev.type === 'tv' ? ev.kind : undefined, genres: ev.genres, status: ev.status, why, prog: $('#fProg').value.trim(), due: $('#fDue').value };
+  if (ev.genres.join() !== (it.genres || []).join()) n.genresAuto = false; // 직접 고친 장르는 자동으로 덮어쓰지 않음
   if (why !== (it.why || '')) n.whyAuto = false; // 직접 고친 소개는 이후 표지를 바꿔도 유지
-  if (ev.type !== it.type || +ev.time !== +it.time || +ev.energy !== +it.energy) n.metaAuto = false;
+  if (ev.type !== it.type || ev.kind !== kindOf(it)) n.metaAuto = false;
   put(n); close(); if (n.status === 'done' && it.status !== 'done') toast('하나 끝냈어요. 다 한 것에 옮겨 뒀어요');
 });
 $('#delBtn').addEventListener('click', e => {
@@ -818,7 +855,7 @@ async function addFromDiscover(key) {
   if (src === 'tmdb') { const g = it.genre_ids, light = g.some(v => LIGHT_TV.includes(v)), heavy = g.some(v => HEAVY_TV.includes(v)); time = type === 'tv' && light ? 1 : 2; energy = light ? 1 : heavy ? 3 : 2; }
   else { const g = it.genres || [], light = g.some(v => LIGHT_G.includes(v)), heavy = g.some(v => HEAVY_G.includes(v)); time = energy = light ? 1 : heavy ? 3 : 2; }
   const why = src === 'tmdb' ? firstSentence(it.desc || '') : it.overview;
-  const n = { id: newId(), title: it.title, type: type === 'game' ? 'game' : 'tv', time, energy, status: 'want', why, whyAuto: true, metaAuto: true, prog: '', due: '', img: it.big || it.img, ott: it.where, ref: { src, type, id }, created: Date.now() };
+  const n = { id: newId(), title: it.title, type: type === 'game' ? 'game' : 'tv', sub: type === 'movie' ? 'movie' : type === 'tv' ? 'drama' : undefined, genres: src === 'tmdb' ? genresTmdb(it.genre_ids) : genresRawg(it.genres), time, energy, status: 'want', why, whyAuto: true, metaAuto: true, prog: '', due: '', img: it.big || it.img, ott: it.where, ref: { src, type, id }, created: Date.now() };
   await put(n); renderDiscover(); toast(`"${it.title.slice(0, 18)}" 담았어요`, '내 목록 보기', () => { location.hash = ''; });
 }
 let subsTimer;
@@ -839,11 +876,29 @@ function route() {
 }
 window.addEventListener('hashchange', route);
 
+/* ---------- 장르 채우기: 장르 정보가 없는 기존 항목을 조용히 채움 (한 번에 최대 40개) ---------- */
+async function backfillGenres() {
+  const todo = [...items.values()].filter(i => !Array.isArray(i.genres) && (i.type === 'tv' || i.type === 'game')).slice(0, 40);
+  for (const it of todo) {
+    try {
+      if (it.type === 'tv' && settings.tmdb) {
+        const m = await matchKo(it.title);
+        await patch(it.id, m ? { genres: genresTmdb(m.genre_ids), sub: it.sub || (m.media_type === 'movie' ? 'movie' : 'drama'), ref: it.ref || { src: 'tmdb', type: m.media_type, id: m.id } } : { genres: [] });
+      } else if (it.type === 'game' && settings.rawg) {
+        const r = (await searchRAWG(it.title))[0];
+        await patch(it.id, { genres: r?.meta?.genres || [] });
+      }
+    } catch (e) { }
+    await new Promise(r => setTimeout(r, 250));
+  }
+}
+
 /* ---------- boot ---------- */
 async function start() {
   $('#loginGate').hidden = true; $('#app').hidden = false;
   loadCache(); render(); status('불러오는 중…');
   await Promise.all([loadAll(), loadSettings()]); subscribe(); route();
+  setTimeout(backfillGenres, 1500);
   if (!settings.tmdb && !settings.rawg) toast('⚙ 설정에서 TMDB·RAWG 키를 넣으면 표지가 자동으로 들어가요', '설정 열기', () => $('#setBtn').click());
 }
 (async () => {
