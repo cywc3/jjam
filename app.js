@@ -683,18 +683,30 @@ async function loadOtt(key, mode = 'new') {
 }
 // 키노라이츠 랭킹: 함수가 순위·한글 제목만 넘겨주고, 표지·볼 곳은 TMDB에서 맞춰 붙임
 const KINO_SLUG = { netflix: 'netflix', disney: 'disneyplus', coupang: 'coupangplay', tving: 'tving', wavve: 'wavve', watcha: 'watcha' };
-async function matchKo(title, type) {
-  const r = (await tmdb(`/search/${type}?query=${encodeURIComponent(title)}&language=ko-KR`)).results || [];
-  if (!r.length) return null;
-  const sc = x => similar(x.name || x.title, title) * 100 + (x.original_language === 'ko' ? 5 : 0) + Math.min(5, (x.popularity || 0) / 20);
-  return r.slice(0, 8).sort((a, b) => sc(b) - sc(a))[0];
+// 키노라이츠는 드라마/영화 구분을 주지 않아서, TMDB에서 둘 다 찾아보고 종류까지 알아냄.
+// "굿파트너 2", "○○ 시즌2"처럼 시즌 번호가 붙은 제목은 번호를 뗀 제목으로도 찾음.
+async function matchKo(title) {
+  const variants = [title];
+  const stripped = title.replace(/\s*(?:시즌\s*\d+|season\s*\d+|\d+기|:?\s*파트\s*\d+|part\s*\d+|\d+)\s*$/i, '').trim();
+  if (stripped && stripped !== title) variants.push(stripped);
+  let best = null, bs = -1;
+  for (const v of variants) {
+    const r = (await tmdb(`/search/multi?query=${encodeURIComponent(v)}&language=ko-KR`)).results || [];
+    for (const x of r.slice(0, 10)) {
+      if (x.media_type !== 'tv' && x.media_type !== 'movie') continue;
+      const sc = similar(x.name || x.title, v) * 100 + (x.original_language === 'ko' ? 8 : 0) + Math.min(5, (x.popularity || 0) / 20) + (v === title ? 2 : 0);
+      if (sc > bs) { bs = sc; best = x; }
+    }
+    if (bs >= 100) break;
+  }
+  return bs >= 45 ? best : null; // 너무 다른 작품은 붙이지 않음
 }
 async function loadKino(ch, ottKey) {
   const d = await fnCall('kino&ch=' + ch), out = [];
   await Promise.all(d.items.map(async x => {
     let it;
-    try { const m = await matchKo(x.title, x.type); if (m) it = tmdbItem(m, x.type); } catch (e) { }
-    it ||= { src: 'kino', type: x.type, id: x.kinoId, title: x.title, year: '', img: '', big: '', overview: '', desc: '', genre_ids: [], where: [] };
+    try { const m = await matchKo(x.title); if (m) it = tmdbItem(m, m.media_type); } catch (e) { }
+    it ||= { src: 'kino', type: 'tv', kindUnknown: true, id: x.kinoId, title: x.title, year: '', img: '', big: '', overview: '', desc: '', genre_ids: [], where: [] };
     it.title = x.title; // 키노라이츠 한글 제목 그대로
     it.rank = `${x.rank}위`; it.order = x.rank;
     const mv = x.isNew ? 'NEW' : x.delta > 0 ? `▲${x.delta}` : x.delta < 0 ? `▼${-x.delta}` : '';
@@ -749,7 +761,7 @@ function dcard(it, n) {
     <div class="dimg" style="${safeUrl(it.img) ? `background-image:url('${safeUrl(it.img)}')` : ''}"><span class="drank">${esc(it.rank || n)}</span>
       <button type="button" class="dadd" data-dadd="${esc(it.src + ':' + it.type + ':' + it.id)}" ${had ? 'disabled' : ''}>${had ? '담음 ✓' : '+ 담기'}</button></div>
     <div class="dtitle">${esc(it.title)}</div>
-    <div class="dsub">${[it.year, { tv: '시리즈', movie: '영화', game: '게임' }[it.type]].filter(Boolean).join(' · ')}</div>
+    <div class="dsub">${[it.year, it.kindUnknown ? '' : { tv: '시리즈', movie: '영화', game: '게임' }[it.type]].filter(Boolean).join(' · ')}</div>
     ${where}${it.overview ? `<div class="dover">${esc(it.overview)}</div>` : ''}
   </div>`;
 }
