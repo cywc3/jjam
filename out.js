@@ -119,6 +119,72 @@ async function matchNaver(n) {
   return at ? { name: n.name, ...at } : r[0] || null;
 }
 
+/* ---------- 공공 걷기·등산 코스 (data/trails.json: 국립공원 탐방코스 · 전국길관광정보 · 두루누비) ---------- */
+// t: { id, s:'np'|'walk'|'dn', k:'hike'|'trek', n:이름, g:공원·지자체·길, km, m:분, lv:1~3, cy, st:출발지, sa:출발 주소, en:도착지, via:경유, pk:주차장, rg:'경기 성남시', at:[lat,lng], d:소개 }
+let trailsP = null;
+const loadTrails = () => (trailsP ||= fetch('data/trails.json').then(r => { if (!r.ok) throw new Error('코스 데이터를 못 불러왔어요'); return r.json(); }).catch(e => { trailsP = null; throw e; }));
+const LVN = { 1: '쉬움', 2: '보통', 3: '어려움' }, SRC = { np: '국립공원', walk: '지역 걷기길', dn: '코리아둘레길' };
+export const dur = m => !m ? '' : m < 60 ? m + '분' : Math.floor(m / 60) + '시간' + (m % 60 ? ' ' + (m % 60) + '분' : '');
+const trailLine = t => [t.km ? t.km + 'km' : '', dur(t.m), LVN[t.lv] || '', t.cy === '순환' ? '순환' : ''].filter(Boolean).join(' · ');
+const tnorm = s => (s || '').toLowerCase().replace(/[\s·\-()~,]/g, '');
+async function searchTrails(q, cat) {
+  const T = await loadTrails(), nq = tnorm(q); if (!nq) return [];
+  const words = q.trim().split(/\s+/).map(tnorm).filter(Boolean);
+  return T.map(t => {
+    const name = tnorm(t.n), all = name + tnorm(t.g) + tnorm(t.rg) + tnorm(t.st) + tnorm(t.d);
+    if (!words.every(w => all.includes(w))) return null;
+    const sc = (name.startsWith(nq) ? 0 : name.includes(nq) ? 1 : 2) + (cat && t.k !== cat ? 0.5 : 0) + (t.s === 'np' ? 0 : 0.2);
+    return { t, sc };
+  }).filter(Boolean).sort((a, b) => a.sc - b.sc || (a.t.km || 99) - (b.t.km || 99)).slice(0, 10)
+    .map(({ t }) => ({ name: t.n, label: t.n, sub: [trailLine(t), t.rg || t.g, SRC[t.s]].filter(Boolean).join(' · '), cat: t.k, trail: t }));
+}
+const SIDO = { '서울특별시': '서울', '부산광역시': '부산', '대구광역시': '대구', '인천광역시': '인천', '광주광역시': '광주', '대전광역시': '대전', '울산광역시': '울산', '세종특별자치시': '세종', '경기도': '경기', '강원특별자치도': '강원', '강원도': '강원', '충청북도': '충북', '충청남도': '충남', '전북특별자치도': '전북', '전라북도': '전북', '전라남도': '전남', '전남광주통합특별시': '전남', '경상북도': '경북', '경상남도': '경남', '제주특별자치도': '제주' };
+async function regionOf(at) {
+  const k = await kakao(), S = k.maps.services;
+  return new Promise(res => new S.Geocoder().coord2RegionCode(at.lng, at.lat, (d, st) => {
+    const r = st === S.Status.OK && (d.find(x => x.region_type === 'B') || d[0]);
+    if (!r) return res(null);
+    const sd = SIDO[r.region_1depth_name] || r.region_1depth_name;
+    res({ sido: sd, key: sd === '세종' ? '세종' : sd + ' ' + (r.region_2depth_name || '').split(' ')[0] });
+  }));
+}
+// 코스 출발지 좌표: 주소 → 좌표 (기기에 기억), 국립공원은 '공원 + 출발지' 검색, 없으면 공원 중심
+let tgeo = (() => { try { return JSON.parse(localStorage.getItem('jjam-tgeo') || '{}'); } catch (e) { return {}; } })();
+async function trailStart(t) {
+  if (tgeo[t.id]) return tgeo[t.id];
+  let p = null;
+  if (t.sa) { const g = await geocode(t.sa).catch(() => null); if (g) p = { name: t.st || t.n, addr: g.addr, jibun: g.jibun, lat: g.lat, lng: g.lng }; }
+  if (!p && t.st) {
+    const park = t.s === 'np' ? t.g.replace(' 국립공원', '').replace('국립공원', '') : '';
+    const at = t.at ? { lat: t.at[0], lng: t.at[1] } : null;
+    const r = await kSearch(`${park} ${t.st}`.trim(), at ? { at, radius: 20000 } : {}).catch(() => []);
+    if (r[0]) p = { name: t.st, addr: r[0].addr, jibun: r[0].jibun, lat: r[0].lat, lng: r[0].lng, kakao: r[0].kakao, kid: r[0].kid };
+  }
+  if (!p && t.at) p = { name: t.g, addr: t.rg || '', lat: t.at[0], lng: t.at[1], rough: true };
+  if (p) { tgeo[t.id] = p; try { localStorage.setItem('jjam-tgeo', JSON.stringify(tgeo)); } catch (e) { } }
+  return p;
+}
+const trailInfo = t => ({ id: t.id, src: t.s, km: t.km, m: t.m, lv: t.lv, cy: t.cy, st: t.st, en: t.en, via: t.via, pk: t.pk, g: t.g, d: t.d });
+function trailMemo(t) {
+  return [t.d, t.st ? `${t.st} → ${t.en || ''}` : '', t.via ? '경유: ' + t.via : '', t.pk ? '주차: ' + t.pk : ''].filter(Boolean).join('\n');
+}
+// 코스 짜기용: 시작점 근처 공공 코스 (같은 시·군 → 같은 시·도 순으로 몇 개만 좌표를 찾아 거리 확인)
+async function trailCands(cats, at, far, len, used) {
+  const T = await loadTrails(), maxM = len === 'full' ? 360 : 200;
+  const ok = t => cats.includes(t.k) && (!t.m || t.m <= maxM) && !used.has(t.n);
+  const rg = await regionOf(at).catch(() => null);
+  const near = T.filter(t => ok(t) && t.at && dist(at, { lat: t.at[0], lng: t.at[1] }) <= far + 15000);
+  let pool = rg ? T.filter(t => ok(t) && !t.at && t.rg === rg.key) : [];
+  if (rg && pool.length < 4) pool = pool.concat(T.filter(t => ok(t) && !t.at && t.rg?.startsWith(rg.sido + ' ') && t.rg !== rg.key));
+  pool = [...near, ...pool.sort(() => Math.random() - .5)].slice(0, 8);
+  const out = [];
+  for (const t of pool) {
+    const p = await trailStart(t).catch(() => null);
+    if (p && dist(at, p) <= (t.k === 'hike' ? Math.max(far, 25000) : Math.max(far, 12000))) out.push({ ...recStop({ ...p, kcat: SRC[t.s] }, t.k), name: p.name, title: t.n, trail: trailInfo(t), pub: true });
+  }
+  return out.sort((a, b) => dist(at, a) - dist(at, b));
+}
+
 /* ---------- 지도 링크 ---------- */
 const placeName = p => p.place?.name || p.title;
 const naverUrl = p => safeUrl(p.naver) || `https://map.naver.com/p/search/${encodeURIComponent(placeName(p))}`;
@@ -145,7 +211,7 @@ function card(p) {
   const C = CATS[p.cat] || CATS.food, sub = [p.place && p.place.name !== p.title ? p.place.name : '', p.place ? region(p.place.jibun || p.place.addr) : ''].filter(Boolean).join(' · ');
   return `<article class="pcard${p.visited ? ' seen' : ''}" style="--c:${C.c}" data-pid="${esc(p.id)}" tabindex="0" role="button" aria-label="${esc(p.title)} 편집">
     <div class="pc-top"><span class="otag">${C.e} ${C.n}</span>${p.visited ? '<span class="otag v">가봤음</span>' : ''}${p.place?.lat ? '' : '<span class="otag w">위치 없음</span>'}</div>
-    <h3>${esc(p.title)}</h3>${sub ? `<p class="pc-sub">${esc(sub)}</p>` : ''}${p.memo ? `<p class="pc-memo">${esc(p.memo)}</p>` : ''}
+    <h3>${esc(p.title)}</h3>${p.trail ? `<p class="pc-trail">${esc(trailLine(p.trail))}</p>` : ''}${sub ? `<p class="pc-sub">${esc(sub)}</p>` : ''}${p.memo ? `<p class="pc-memo">${esc(p.memo)}</p>` : ''}
     <div class="pc-acts"><a class="mini" href="${esc(naverUrl(p))}" target="_blank" rel="noopener">네이버 지도 ↗</a>${p.place?.lat ? `<button class="mini" data-from="${esc(p.id)}">여기서 코스 짜기</button>` : ''}</div>
   </article>`;
 }
@@ -167,11 +233,11 @@ function render() {
 
 /* ---------- 자동완성 (카카오 장소 검색) ---------- */
 // input에 붙이면 아래 box에 후보를 보여 주고, 고르면 onPick(x). extra(q): 맨 앞에 붙일 후보(저장한 곳 등)
-function suggest(input, box, onPick, { extra, near, when } = {}) {
+function suggest(input, box, onPick, { extra, near, when, source } = {}) {
   let timer, seq = 0, items = [], idx = -1;
   const draw = () => {
     if (!items.length) { box.hidden = true; return; }
-    box.innerHTML = items.map((x, i) => `<button type="button" class="sg osg ${i === idx ? 'on' : ''}" data-i="${i}"><span class="oico" style="--c:${(CATS[x.cat || guessCat(x)] || {}).c || '#888'}">${x.icon || (CATS[x.cat || guessCat(x)] || {}).e || '📍'}</span><span><b>${esc(x.label || x.name)}</b><small>${esc(x.sub ?? [x.kcat.split(' > ').pop(), region(x.jibun || x.addr)].filter(Boolean).join(' · '))}</small></span></button>`).join('');
+    box.innerHTML = items.map((x, i) => `<button type="button" class="sg osg ${i === idx ? 'on' : ''}" data-i="${i}"><span class="oico" style="--c:${(CATS[x.cat || guessCat(x)] || {}).c || '#888'}">${x.icon || (CATS[x.cat || guessCat(x)] || {}).e || '📍'}</span><span><b>${esc(x.label || x.name)}</b><small>${esc(x.sub ?? [(x.kcat || '').split(' > ').pop(), region(x.jibun || x.addr)].filter(Boolean).join(' · '))}</small></span></button>`).join('');
     box.hidden = false;
   };
   const closeIt = () => { box.hidden = true; items = []; idx = -1; };
@@ -183,7 +249,7 @@ function suggest(input, box, onPick, { extra, near, when } = {}) {
       items = ex; idx = -1; draw();
       if (q.length < 2) return;
       try {
-        const r = await kSearch(q, near ? { at: near(), radius: 20000 } : {});
+        const r = source ? await source(q) : await kSearch(q, near ? { at: near(), radius: 20000 } : {});
         if (my !== seq) return; items = [...ex, ...r.slice(0, 8)]; draw();
       } catch (e) { if (my === seq && !ex.length) { box.innerHTML = `<p class="sgnote">${esc(e.message)}</p>`; box.hidden = false; } }
     }, 250);
@@ -207,7 +273,9 @@ function drawEdit() {
   const p = edit, walk = isWalk(p.cat);
   for (const b of $('#oCat').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === p.cat));
   $('#oTitleL').textContent = walk ? '제목' : '가게 이름';
-  $('#oTitle').placeholder = walk ? (p.cat === 'hike' ? '예: 북한산 백운대 코스' : '예: 서울숲 한 바퀴') : '이름으로 찾기 — 고르면 위치까지 저장돼요';
+  $('#oTitle').placeholder = walk ? (p.cat === 'hike' ? '산·코스 이름으로 찾기 (예: 북한산, 관악산)' : '길 이름·동네로 찾기 (예: 둘레길, 강화)') : '이름으로 찾기 — 고르면 위치까지 저장돼요';
+  $('#oTrail').innerHTML = p.trail ? `<span class="otag">${esc(SRC[p.trail.src] || '')}</span><small>${esc(trailLine(p.trail))}${p.trail.st ? ` · ${esc(p.trail.st)} → ${esc(p.trail.en || '')}` : ''}</small><button type="button" class="mini" id="oUntrail">코스 정보 빼기</button>` : '';
+  $('#oTrail').hidden = !p.trail;
   $('#oLocBox').hidden = !walk;
   const pl = p.place;
   $('#oPlace').innerHTML = pl ? `<span class="otag">📍 ${esc(pl.name)}</span><small class="mute">${esc(pl.addr || '')}</small><button type="button" class="mini" id="oUnplace">빼기</button>` : `<small class="mute">${walk ? '위치를 찾아 고르면 코스 짜기에 쓸 수 있어요' : '목록에서 가게를 고르면 위치가 저장돼요'}</small>`;
@@ -255,6 +323,18 @@ function setPlace(x) {
   $('#oLoc').value = ''; drawEdit();
 }
 
+async function pickTrail(x) {
+  const t = x.trail, me = edit; if (!t || !me) return;
+  me.title = t.n; $('#oTitle').value = t.n; me.cat = t.k; me.trail = trailInfo(t);
+  if (!$('#oMemo').value.trim()) $('#oMemo').value = trailMemo(t);
+  drawEdit(); $('#oPlace').innerHTML = '<small class="mute">출발지 위치 찾는 중…</small>';
+  const p = await trailStart(t).catch(e => { toast(e.message); return null; });
+  if (edit !== me) return;
+  if (p) me.place = { name: p.name, addr: p.addr, jibun: p.jibun, lat: p.lat, lng: p.lng, kakao: p.kakao, kid: p.kid };
+  else toast('출발지 위치는 직접 찾아 주세요');
+  drawEdit(); if (p?.rough) toast('출발지를 정확히 못 찾아 공원 중심으로 넣었어요. 위치칸에서 바꿀 수 있어요');
+}
+
 /* ---------- 코스 짜기 ---------- */
 const PLAN = {
   half: [{ t: 'act', time: '오후 2시', label: '같이 놀기' }, { t: 'cafe', time: '오후 4시', label: '카페' }, { t: 'food', time: '오후 6시', label: '저녁' }],
@@ -271,7 +351,7 @@ function slotCats(t) {
   if (t === 'more') return cAct === 'shop' ? ['trek'] : ['shop', 'trek'];
   return [t];
 }
-const toStop = p => ({ name: placeName(p), title: p.title, cat: p.cat, addr: p.place.addr, jibun: p.place.jibun, lat: p.place.lat, lng: p.place.lng, kakao: p.place.kakao, naver: p.naver, pid: p.id, visited: !!p.visited });
+const toStop = p => ({ name: placeName(p), title: p.title, trail: p.trail, cat: p.cat, addr: p.place.addr, jibun: p.place.jibun, lat: p.place.lat, lng: p.place.lng, kakao: p.place.kakao, naver: p.naver, pid: p.id, visited: !!p.visited });
 const recStop = (x, cat) => ({ name: x.name, title: x.name, cat, addr: x.addr, jibun: x.jibun, lat: x.lat, lng: x.lng, kakao: x.kakao, kid: x.kid, rec: true, kcat: x.kcat });
 async function fallback(cats, at, used) {
   for (const cat of cats) for (const f of FALL[cat] || []) {
@@ -296,9 +376,11 @@ async function buildCourse() {
         const mine = list().filter(p => s.cats.includes(p.cat) && p.place?.lat && !used.has(p.place.name))
           .map(p => ({ p, d: dist(prev, p.place), sc: dist(prev, p.place) + (p.visited ? 2500 : 0) + Math.random() * 1200 }))
           .filter(x => x.d <= far && dist(center, x.p.place) <= far + 3000).sort((a, b) => a.sc - b.sc).map(x => toStop(x.p));
-        let rec = [];
-        try { rec = await fallback(s.cats, prev, used); } catch (e) { if (!mine.length) throw e; }
-        s.cands = [...mine, ...rec.filter(r => !mine.some(m => m.name === r.name))];
+        let pub = [], rec = [];
+        if (s.cats.some(isWalk)) pub = await trailCands(s.cats.filter(isWalk), prev, far, cLen, used).catch(() => []);
+        try { rec = await fallback(s.cats, prev, used); } catch (e) { if (!mine.length && !pub.length) throw e; }
+        if (pub.length && !mine.length) rec = rec.filter(r => !s.cats.filter(isWalk).includes(r.cat)).concat(rec.filter(r => isWalk(r.cat))); // 공공 코스를 카카오 산책로보다 앞에
+        s.cands = [...mine, ...pub, ...rec.filter(r => !mine.some(m => m.name === r.name))];
       }
       const pick = s.cands[s.i];
       if (pick) { used.add(pick.name); prev = pick; }
@@ -315,11 +397,11 @@ function drawCourse(saved) {
   course.slots.forEach((s, n) => {
     const x = s.cands[s.i], C = CATS[x.cat] || CATS.food, d = dist(prev, x);
     if (n || (course.anchor && !course.anchor.pid && isFinite(d) && d > 80)) html += `<li class="leg">${n ? '' : `${esc(course.anchor.name)}에서 `}${legLabel(d)}</li>`;
-    const badge = x.rec ? '<span class="otag r">카카오 추천</span>' : x.visited ? '<span class="otag v">가봤음</span>' : x.pid ? '<span class="otag m">우리 목록</span>' : '';
+    const badge = x.pub ? `<span class="otag m">${esc(SRC[x.trail?.src] || '공공 코스')}</span>` : x.rec ? '<span class="otag r">카카오 추천</span>' : x.visited ? '<span class="otag v">가봤음</span>' : x.pid ? '<span class="otag m">우리 목록</span>' : '';
     const inList = x.pid || list().some(p => p.place?.kid && p.place.kid === x.kid);
     html += `<li class="stop" style="--c:${C.c}"><div class="when"><b>${esc(s.time)}</b><small>${esc(s.label)}</small></div>
       <div class="sbody"><div class="pc-top"><span class="otag">${C.e} ${C.n}</span>${badge}</div>
-      <h3>${esc(x.title || x.name)}</h3><p class="pc-sub">${esc([x.title && x.title !== x.name ? x.name : '', x.rec ? (x.kcat || '').split(' > ').pop() : '', region(x.jibun || x.addr)].filter(Boolean).join(' · '))}</p>
+      <h3>${esc(x.title || x.name)}</h3><p class="pc-sub">${esc([x.title && x.title !== x.name ? (x.trail ? '출발 ' : '') + x.name : '', x.rec && !x.pub ? (x.kcat || '').split(' > ').pop() : '', region(x.jibun || x.addr)].filter(Boolean).join(' · '))}</p>${x.trail ? `<p class="pc-trail">${esc(trailLine(x.trail))}</p>` : ''}
       <div class="pc-acts"><a class="mini" href="${esc(naverUrl({ title: x.name, naver: x.naver, place: x }))}" target="_blank" rel="noopener">네이버 지도 ↗</a>${s.cands.length > 1 && !s.fixed && !saved ? `<button class="mini" data-swap="${n}">↻ 다른 곳 <small>${s.i + 1}/${s.cands.length}</small></button>` : ''}${x.rec && !inList ? `<button class="mini" data-keep="${n}">☆ 목록에 담기</button>` : ''}</div></div></li>`;
     prev = x;
   });
@@ -376,8 +458,11 @@ function bind() {
   $('#oTitle').addEventListener('input', () => { edit.title = $('#oTitle').value; });
   // 가게 종류는 제목칸에서 바로 찾고, 등산·트래킹은 위치칸에서 따로 찾음
   suggest($('#oTitle'), $('#oTitleSug'), setPlace, { near: () => here, when: () => edit && !isWalk(edit.cat) });
+  // 등산·트래킹은 제목칸에서 공공 코스(국립공원·지역 걷기길·코리아둘레길)를 찾음
+  suggest($('#oTitle'), $('#oTrailSug'), pickTrail, { when: () => edit && isWalk(edit.cat), source: q => searchTrails(q, edit?.cat) });
   suggest($('#oLoc'), $('#oLocSug'), setPlace, { near: () => here });
   $('#oPlace').addEventListener('click', e => { if (e.target.id === 'oUnplace') { delete edit.place; drawEdit(); } });
+  $('#oTrail').addEventListener('click', e => { if (e.target.id === 'oUntrail') { delete edit.trail; drawEdit(); } });
   $('#oForm').addEventListener('submit', e => {
     e.preventDefault();
     const t = $('#oTitle').value.trim(); if (!t) { $('#oTitle').focus(); return; }
@@ -410,7 +495,7 @@ function bind() {
     const k = e.target.closest('[data-keep]');
     if (k) {
       const s = course.slots[+k.dataset.keep], x = s.cands[s.i];
-      const p = { id: newId(), cat: x.cat, title: x.name, place: { name: x.name, addr: x.addr, jibun: x.jibun, lat: x.lat, lng: x.lng, kakao: x.kakao, kid: x.kid }, memo: '', visited: false, created: Date.now(), ...(local ? { localOnly: true } : {}) };
+      const p = { id: newId(), cat: x.cat, title: x.title || x.name, ...(x.trail ? { trail: x.trail, memo: trailMemo(x.trail) } : {}), place: { name: x.name, addr: x.addr, jibun: x.jibun, lat: x.lat, lng: x.lng, kakao: x.kakao, kid: x.kid }, visited: false, created: Date.now(), ...(local ? { localOnly: true } : {}) }; p.memo ??= '';
       put(p); s.cands[s.i] = { ...toStop(p) }; drawCourse(); toast(`${CATS[p.cat].n}에 담았어요`);
       return;
     }

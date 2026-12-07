@@ -311,3 +311,4 @@ body.outmode .tabs,body.outmode #addForm{display:none}
 .oplace{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:-6px 0 12px}
 .stop .mini{border-color:var(--line);background:var(--card);color:var(--ink)}
 .otag.big{max-width:min(60vw,320px);overflow:hidden;text-overflow:ellipsis}
+.pc-trail{margin:0;font-size:13px;font-weight:700;color:color-mix(in srgb,var(--c,#13a06f) 75%,var(--ink))}

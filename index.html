@@ -141,7 +141,7 @@
     <div class="ogrid" id="oGrid"></div>
     <details class="done" id="oCourseBox" hidden><summary>저장한 코스</summary><ul class="clist" id="oCourses"></ul></details>
     <details class="done" id="oSeenBox" hidden><summary id="oSeenSum">가봤던 곳</summary><div class="ogrid" id="oSeen"></div></details>
-    <p class="credit mute">장소 검색: 카카오맵 오픈 API · 지도 보기: 네이버 지도</p>
+    <p class="credit mute">장소 검색: 카카오맵 오픈 API · 지도 보기: 네이버 지도 · 코스: 국립공원공단 탐방코스 정보, 전국길관광정보 표준데이터, 한국관광공사 두루누비 (공공데이터포털)</p>
   </div>
 </section>
 </main>
@@ -224,7 +224,8 @@
   <form class="sheet" id="oForm" autocomplete="off">
     <h2 id="oDlgT">같이 갈 곳 담기</h2>
     <div class="fld"><span>종류</span><div class="segs" id="oCat"><button type="button" class="chip" data-v="hike">⛰ 등산</button><button type="button" class="chip" data-v="trek">🥾 트래킹</button><button type="button" class="chip" data-v="shop">🛍 쇼핑</button><button type="button" class="chip" data-v="cafe">☕ 카페</button><button type="button" class="chip" data-v="food">🍽 맛집</button></div></div>
-    <div class="fld osrch"><span id="oTitleL">가게 이름</span><input id="oTitle" required maxlength="80"><span class="suggest" id="oTitleSug" hidden></span></div>
+    <div class="fld osrch"><span id="oTitleL">가게 이름</span><input id="oTitle" required maxlength="80"><span class="suggest" id="oTitleSug" hidden></span><span class="suggest" id="oTrailSug" hidden></span></div>
+    <div class="oplace" id="oTrail" hidden></div>
     <div class="fld osrch" id="oLocBox" hidden><span>위치 <small class="mute">출발지·산 이름·공원 이름</small></span><input id="oLoc" placeholder="예: 북한산성 탐방지원센터"><span class="suggest" id="oLocSug" hidden></span></div>
     <div class="oplace" id="oPlace"></div>
     <div class="segs" id="oLinks" style="margin:-4px 0 14px"></div>
