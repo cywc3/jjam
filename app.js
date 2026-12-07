@@ -84,9 +84,17 @@ function renderRecs() {
   $('#recs').innerHTML = f.length ? f.map(i => poster(i)).join('') : `<div class="empty">${viewItems().length ? '이 조건에 맞는 게 없어요. 종류나 장르를 바꿔 보세요.' : '위 입력칸에 보고 싶은 걸 하나 적어 보세요.'}</div>`;
   const n = fits().length; $('#recNote').textContent = n > 3 ? `조건에 맞는 ${n}개 중 하던 것·마감 임박한 것 먼저, 나머지는 그때그때 섞어서 골랐어요.` : '';
 }
+let dFilt = 'all';
+$('#doingKinds').addEventListener('click', e => { const b = e.target.closest('[data-dk]'); if (!b) return; dFilt = b.dataset.dk; renderShelf(); });
 function renderShelf() {
-  const d = live().filter(i => i.status === 'doing').sort((a, b) => (b.upd || 0) - (a.upd || 0));
-  $('#doingSec').hidden = !d.length; $('#shelf').innerHTML = d.map(i => `<div>${poster(i)}</div>`).join('');
+  const all = live().filter(i => i.status === 'doing').sort((a, b) => (b.upd || 0) - (a.upd || 0));
+  // 종류별로 나눠 보기: 실제로 있는 종류만 버튼으로
+  const kinds = ['drama', 'movie', 'game', 'mobile', 'act'].filter(k => all.some(i => kindOf(i) === k));
+  if (dFilt !== 'all' && !kinds.includes(dFilt)) dFilt = 'all';
+  $('#doingKinds').hidden = kinds.length < 2;
+  $('#doingKinds').innerHTML = ['all', ...kinds].map(k => `<button class="chip" data-dk="${k}" aria-pressed="${k === dFilt}">${k === 'all' ? `전체 ${all.length}` : `${KIND[k]} ${all.filter(i => kindOf(i) === k).length}`}</button>`).join('');
+  const d = dFilt === 'all' ? all : all.filter(i => kindOf(i) === dFilt);
+  $('#doingSec').hidden = !all.length; $('#shelf').innerHTML = d.map(i => `<div>${poster(i)}</div>`).join('');
 }
 function renderWall() {
   const w = live().filter(i => i.status === 'want' && (filt === 'all' || kindOf(i) === filt) && (!q || norm(i.title + ' ' + (i.why || '')).includes(norm(q)) || norm(i.title).includes(norm(q).slice(0, Math.max(2, norm(q).length - 1)))));
