@@ -262,7 +262,7 @@ body.outmode .tabs,body.outmode #addForm{display:none}
 .ohero{background:#34c38f;color:#062a1c}
 .ohero .chip{color:#062a1c}
 .cform{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 32px;align-items:end;margin-top:18px}
-.cform>.q{grid-column:1}.cform>.pick{grid-column:2;grid-row:1/4;align-self:end}
+.cform>.q{grid-column:1}.cform>.pick{grid-column:2;grid-row:1/5;align-self:end}
 .cwhere{position:relative;flex:1 1 220px;max-width:340px}
 .cwhere input{width:100%;min-height:44px;border-radius:999px;border:0;background:rgba(255,255,255,.75);color:#062a1c;padding:0 16px;font-size:16px}
 .canchor{display:contents}
@@ -359,3 +359,10 @@ body.outmode .tabs,body.outmode #addForm{display:none}
 .etacts{display:flex;flex-wrap:wrap;gap:8px}
 .etbar .btn{background:rgba(255,255,255,.12);color:inherit;border-color:transparent}.etbar .btn.pri{background:#34c38f;color:#062a1c}
 .toast button{white-space:nowrap}
+
+/* 코스: 체인점 빼기, 자리별 테마 칩 */
+.cchk{font-size:14px;font-weight:500;gap:8px;cursor:pointer}.cchk input{width:20px;height:20px;accent-color:#1a0d09;margin:0}
+.cthemes{display:flex;gap:6px;align-items:center;overflow-x:auto;scrollbar-width:none;margin:12px -4px 0;padding:0 4px}.cthemes::-webkit-scrollbar{display:none}
+.tchip{flex:none;min-height:34px;padding:0 12px;border-radius:999px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);font-size:14px;font-weight:500;cursor:pointer;white-space:nowrap}
+.tchip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.cthemes small{flex:none;color:var(--mute);font-size:12px;margin-left:2px}

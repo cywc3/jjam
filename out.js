@@ -83,6 +83,7 @@ async function kSearch(q, o = {}) {
   const k = await kakao(), S = k.maps.services, ps = new S.Places(), opt = { size: 15 };
   if (o.at) { opt.location = new k.maps.LatLng(o.at.lat, o.at.lng); if (o.radius) opt.radius = Math.min(20000, o.radius); opt.sort = o.sort === 'dist' ? S.SortBy.DISTANCE : S.SortBy.ACCURACY; }
   if (o.code) opt.category_group_code = o.code;
+  if (o.page) opt.page = o.page;
   return new Promise((res, rej) => ps.keywordSearch(q, (data, st) => st === S.Status.OK ? res(data.map(fromKakao)) : st === S.Status.ZERO_RESULT ? res([]) : rej(new Error('카카오 검색 실패')), opt));
 }
 function guessCat(x) {
@@ -250,9 +251,9 @@ async function fillCardBuzz() {
   for (let i = 0; i < todo.length; i += 3) await Promise.all(todo.slice(i, i + 3).map(async ([el, x]) => { const b = await getBuzz(x); if (b && el.isConnected) el.innerHTML = photosHtml(b) + buzzHtml(b); }));
 }
 // 코스: 지금 보이는 장소와, 아직 안 건드린 자리의 카카오 추천 후보를 요즘 뜨는 순으로
-async function fillCourseBuzz(c) {
-  const jobs = [];
-  for (const s of c.slots) {
+async function fillCourseBuzz(c, only) {
+  const jobs = [], pickS = only ? c.slots.filter((_, n) => only.includes(n)) : c.slots;
+  for (const s of pickS) {
     const cur = s.cands[s.i];
     if (buzzCats(cur.cat) && !cur.trail) jobs.push(getBuzz(cur));
     if (!c.saved && !s.fixed) {
@@ -262,7 +263,7 @@ async function fillCourseBuzz(c) {
   }
   await Promise.all(jobs);
   if (course !== c) return;
-  for (const s of c.slots) {
+  for (const s of pickS) {
     if (c.saved || s.touched || s.fixed) continue;
     const cur = s.cands[s.i], firstRec = s.cands.findIndex(x => x.rec && !x.pub);
     if (firstRec < 0) continue;
@@ -537,6 +538,59 @@ async function fallback(cats, at, used) {
   }
   return [];
 }
+// 카페·맛집 자리의 테마 칩. 같은 테마를 다시 돌리면 이미 본 곳은 빼고 반경을 넓힘
+const THEMES = {
+  cafe: [{ k: 'any', n: '상관없음', q: '카페', code: 'CE7' }, { k: 'dessert', n: '디저트', q: '디저트카페' }, { k: 'bakery', n: '베이커리', q: '베이커리' }, { k: 'roast', n: '로스터리', q: '로스터리' }, { k: 'brunch', n: '브런치', q: '브런치' }, { k: 'book', n: '북카페', q: '북카페' }],
+  food: [{ k: 'any', n: '상관없음', q: '맛집', code: 'FD6' }, { k: 'kor', n: '한식', q: '한식', code: 'FD6' }, { k: 'jpn', n: '일식', q: '일식', code: 'FD6' }, { k: 'wes', n: '양식', q: '양식', code: 'FD6' }, { k: 'chn', n: '중식', q: '중식', code: 'FD6' }, { k: 'meat', n: '고기', q: '고기집', code: 'FD6' }, { k: 'noodle', n: '면', q: '국수', code: 'FD6' }, { k: 'bar', n: '술집', q: '술집', code: 'FD6' }],
+};
+const RADII = [1500, 3000, 5000];
+const themeOf = (cat, k) => (THEMES[cat] || []).find(t => t.k === k) || THEMES[cat]?.[0];
+const NOCHAIN = 'jjam-out-nochain';
+let noChain = (() => { try { return localStorage.getItem(NOCHAIN) !== '0'; } catch (e) { return true; } })();
+const BRANDS = /^(스타벅스|투썸|이디야|메가MGC|메가커피|컴포즈커피|빽다방|할리스|파스쿠찌|엔제리너스|탐앤탐스|커피빈|폴바셋|더벤티|매머드|공차|배스킨라빈스|던킨|파리바게뜨|뚜레쥬르|맥도날드|버거킹|롯데리아|KFC|맘스터치|서브웨이|도미노|피자헛|교촌|BBQ|bhc|굽네|본죽|김밥천국|아웃백|빕스|애슐리)/i;
+function isChain(x) {
+  const nm = (x.name || '').replace(/\s/g, ''); if (BRANDS.test(nm)) return true;
+  const segs = (x.kcat || '').split(' > '), last = (segs.at(-1) || '').replace(/\s/g, '');
+  // 카카오 분류 맨 끝이 브랜드명이고(예: … > 커피전문점 > 스타벅스) 이름이 'OO점'으로 끝나면 체인점
+  return segs.length >= 4 && last.length >= 2 && !/[,·]/.test(last) && nm.startsWith(last) && nm !== last && /점$/.test(nm);
+}
+const shownOf = s => s.cands.slice(0, TOPN).concat(s.cands[s.i] || []).filter(x => x.rec).map(x => x.kid || x.name);
+async function themedRecs(cat, at, used, s) {
+  const th = themeOf(cat, s.theme), o = { at, radius: RADII[Math.min(s.round || 0, RADII.length - 1)], code: th.code, sort: 'acc' };
+  let r = await kSearch(th.q, o);
+  if (r.length >= 15) r = r.concat(await kSearch(th.q, { ...o, page: 2 }).catch(() => []));
+  const seen = new Set(); r = r.filter(x => { const k = x.kid || x.name; if (seen.has(k) || used.has(x.name) || (noChain && isChain(x))) return false; seen.add(k); return true; });
+  let fresh = r.filter(x => !s.shown?.has(x.kid || x.name));
+  if (!fresh.length && r.length) { s.shown = new Set(); fresh = r; toast('이 근처 후보는 다 봤어요. 처음부터 다시 보여 줘요'); }
+  const top = fresh.slice(0, 10); for (let i = top.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [top[i], top[j]] = [top[j], top[i]]; }
+  return top.map(x => recStop(x, cat));
+}
+const prevOf = (c, n) => { const p = n ? c.slots[n - 1].cands[c.slots[n - 1].i] : c.anchor; return n && p.end ? p.end : p; };
+// 자리 하나만 테마로 다시 찾기 (칩을 누를 때, 체인점 설정을 바꿀 때)
+async function rethemeSlot(n, k) {
+  const c = course, s = c?.slots[n]; if (!s || c.saved || s.fixed || s.loading || !THEMES[s.t]) return;
+  if (k === s.theme) { s.shown = new Set([...(s.shown || []), ...shownOf(s)]); s.round = Math.min((s.round || 0) + 1, RADII.length - 1); }
+  else if (k) { s.theme = k; s.round = 0; s.shown = new Set(); }
+  const used = new Set(c.slots.filter((_, i) => i !== n).map(x => x.cands[x.i]?.name));
+  s.loading = true; drawCourse();
+  try {
+    const recs = await themedRecs(s.t, prevOf(c, n), used, s);
+    if (course !== c) return;
+    if (!recs.length) { toast(`${RADII[s.round] / 1000}km 안에 ‘${themeOf(s.t, s.theme).n}’ 후보가 없어요`); return; }
+    const mine = s.cands.filter(x => !x.rec);
+    s.cands = s.theme === 'any' ? [...mine, ...recs] : [...recs, ...mine]; s.i = 0; s.touched = false;
+  } catch (e) { toast(e.message); }
+  finally { s.loading = false; }
+  if (course !== c) return;
+  c.buzzed = false; drawCourse(); fillCourseBuzz(c, [n]).catch(() => { c.buzzed = true; drawCourse(); });
+}
+function themesHtml(s, n) {
+  const th = THEMES[s.t]; if (!th) return '';
+  return `<div class="cthemes" role="group" aria-label="${s.t === 'cafe' ? '카페' : '식당'} 테마">${th.map(t => {
+    const on = (s.theme || 'any') === t.k;
+    return `<button type="button" class="tchip" data-thm="${n}:${t.k}" aria-pressed="${on}"${on ? ' title="한 번 더 누르면 안 본 곳을 더 넓게 찾아요"' : ''}>${esc(t.n)}${on ? ' ↻' : ''}</button>`;
+  }).join('')}<small>${s.loading ? '찾는 중…' : `${RADII[Math.min(s.round || 0, RADII.length - 1)] / 1000}km 안`}</small></div>`;
+}
 // '어디서?'에 치기만 하고 목록에서 안 골랐을 때: 우리 목록에서 이름이 맞는 곳 → 카카오 검색 첫 결과
 async function resolveTyped() {
   const q = $('#cWhere').value.trim(); if (!q) return false;
@@ -567,7 +621,12 @@ async function buildCourse() {
   if (!cAnchor && !(await resolveTyped())) { if (!$('#cWhere').value.trim()) toast('어디서 시작할지 먼저 골라 주세요'); $('#cWhere').focus(); return; }
   if (cBusy) return; cBusy = true; $('#cGo').disabled = true; $('#cOut').innerHTML = '<p class="cmsg">코스 짜는 중…</p>';
   try {
-    const slots = PLAN[cLen].map(s => ({ ...s, cats: slotCats(s.t), cands: [], i: 0 }));
+    // 같은 조건으로 다시 짜면: 자리마다 테마는 그대로, 이미 본 곳은 빼고 반경을 한 단계 넓힘
+    const old = course && !course.saved && course.anchor === cAnchor && course.len === cLen && course.act === cAct ? course : null;
+    const slots = PLAN[cLen].map((s, pos) => {
+      const o = old?.slots.find(x => x.pos === pos);
+      return { ...s, pos, cats: slotCats(s.t), cands: [], i: 0, theme: o?.theme || 'any', round: o ? Math.min((o.round || 0) + 1, RADII.length - 1) : 0, shown: new Set(o ? [...(o.shown || []), ...shownOf(o)] : []) };
+    });
     const used = new Set(), center = cAnchor;
     // 시작 장소가 저장한 곳이면 맞는 자리에 먼저 넣음
     const ap = cAnchor.pid && places.get(cAnchor.pid);
@@ -581,14 +640,15 @@ async function buildCourse() {
           .filter(x => x.d <= far && dist(center, x.p.place) <= far + 3000).sort((a, b) => a.sc - b.sc).map(x => toStop(x.p));
         let pub = [], rec = [];
         if (s.cats.some(isWalk)) pub = await trailCands(s.cats.filter(isWalk), prev, far, cLen, used).catch(() => []);
-        try { rec = await fallback(s.cats, prev, used); } catch (e) { if (!mine.length && !pub.length) throw e; }
+        try { rec = THEMES[s.t] ? await themedRecs(s.t, prev, used, s) : await fallback(s.cats, prev, used); } catch (e) { if (!mine.length && !pub.length) throw e; }
         if (pub.length && !mine.length) rec = rec.filter(r => !s.cats.filter(isWalk).includes(r.cat)).concat(rec.filter(r => isWalk(r.cat))); // 공공 코스를 카카오 산책로보다 앞에
-        s.cands = [...mine, ...pub, ...rec.filter(r => !mine.some(m => m.name === r.name))];
+        rec = rec.filter(r => !mine.some(m => m.name === r.name));
+        s.cands = THEMES[s.t] && s.theme !== 'any' && rec.length ? [...rec, ...mine] : [...mine, ...pub, ...rec];
       }
       const pick = s.cands[s.i];
       if (pick) { used.add(pick.name); if (pick.trail && pick.end === undefined) pick.end = await trailEndOf(pick); prev = pick.end || pick; }
     }
-    course = { len: cLen, anchor: cAnchor, slots: slots.filter(s => s.cands.length) };
+    course = { len: cLen, act: cAct, anchor: cAnchor, slots: slots.filter(s => s.cands.length) };
     if (!course.slots.length) { $('#cOut').innerHTML = '<p class="cmsg">근처에서 갈 만한 곳을 못 찾았어요. 다른 곳에서 시작해 보세요.</p>'; course = null; return; }
     drawCourse();
   } catch (e) { $('#cOut').innerHTML = `<p class="cmsg">${esc(e.message)}</p>`; }
@@ -981,7 +1041,7 @@ function drawCourse(saved) {
     html += `<li class="stop" style="--c:${C.c}"><div class="when"><b>${esc(s.time)}</b><small>${esc(s.label)}</small></div>
       <div class="sbody"><div class="pc-top"><span class="otag">${C.e} ${C.n}</span>${badge}</div>
       <h3>${esc(x.title || x.name)}</h3><p class="pc-sub">${esc([x.title && x.title !== x.name ? (x.trail ? '출발 ' : '') + x.name : '', x.rec && !x.pub ? (x.kcat || '').split(' > ').pop() : '', region(x.jibun || x.addr)].filter(Boolean).join(' · '))}</p>${x.trail ? `<p class="pc-trail">${esc(trailLine(x.trail))}${x.end ? ` · 도착 ${esc(x.end.name)}` : ''}</p>${(tr => tr ? `<div class="minielev">${elevSvg(tr.points, tr.st, 320, 36)}</div><small class="mute">코스 선: ${esc(TRSRC[tr.src] || '')} · ${(tr.st.dist / 1000).toFixed(1)}km${tr.st.hasE ? ` · 오르막 +${tr.st.up}m` : ''}</small>` : tr === null ? '<small class="mute">코스 선 없음 · 출발·도착만 표시</small>' : '')(trackNow(x))}` : ''}${buzzCats(x.cat) && !x.trail ? `<div class="buzz">${photosHtml(bzGet(x))}${buzzHtml(bzGet(x)) || (course.buzzed ? '' : '<small class="mute">후기 세는 중…</small>')}</div>` : ''}
-      <div class="pc-acts">${naverA({ title: x.name, naver: x.naver, place: x, trail: x.trail }, undefined, x.pid)}${buzzCats(x.cat) && !x.trail ? socialA(x) : ''}${x.trail ? `<button class="mini" data-tnav="${n}">🗺 코스 지도</button>` : ''}${x.rec && !inList ? `<button class="mini" data-keep="${n}">☆ 목록에 담기</button>` : ''}</div>${s.cands.length > 1 && !s.fixed && !saved ? stripHtml(s, n, prev) : ''}</div></li>`;
+      <div class="pc-acts">${naverA({ title: x.name, naver: x.naver, place: x, trail: x.trail }, undefined, x.pid)}${buzzCats(x.cat) && !x.trail ? socialA(x) : ''}${x.trail ? `<button class="mini" data-tnav="${n}">🗺 코스 지도</button>` : ''}${x.rec && !inList ? `<button class="mini" data-keep="${n}">☆ 목록에 담기</button>` : ''}</div>${!s.fixed && !saved ? themesHtml(s, n) : ''}${s.cands.length > 1 && !s.fixed && !saved ? stripHtml(s, n, prev) : ''}</div></li>`;
     prev = x.end ? { ...x.end, isEnd: true } : x;
   });
   const last = course.slots.at(-1).cands[course.slots.at(-1).i];
@@ -989,7 +1049,7 @@ function drawCourse(saved) {
   $('#cOut').innerHTML = `<ol class="course">${html}</ol>
     <div class="cacts">${saved ? `<span class="mute small">저장한 코스: ${esc(saved.title)}</span>` : '<button class="btn pri" id="cSave">이 코스 저장</button><button class="btn" id="cAgain">다시 짜기</button>'}
     <a class="btn" href="https://map.kakao.com/link/to/${encodeURIComponent(last.name)},${last.lat},${last.lng}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;text-decoration:none">마지막 장소 길찾기 ↗</a></div>
-    <p class="cmsg small">${saved ? '' : '자리마다 아래 줄을 옆으로 넘겨 다른 곳을 고를 수 있어요. 카카오 추천은 최근 3달 블로그·카페 후기(협찬 제외)가 많은 순이에요.'}</p>`;
+    <p class="cmsg small">${saved ? '' : '자리마다 아래 줄을 옆으로 넘겨 다른 곳을 고를 수 있어요. 카페·식당은 테마를 고를 수 있고, 같은 테마를 한 번 더 누르면 안 본 곳을 더 넓게 찾아요. 카카오 추천은 최근 3달 블로그·카페 후기(협찬 제외)가 많은 순이에요.'}</p>`;
   for (const [k, v] of scrolls) { const e = document.querySelector(`#cOut [data-strip="${k}"]`); if (e) e.scrollLeft = v; }
   drawMap().catch(() => { $('#cMap').hidden = true; });
 }
@@ -1121,10 +1181,17 @@ function bind() {
   $('#cLen').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; cLen = b.dataset.v; for (const x of $('#cLen').children) x.setAttribute('aria-pressed', String(x === b)); });
   $('#cAct').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; cAct = b.dataset.v; for (const x of $('#cAct').querySelectorAll('button')) x.setAttribute('aria-pressed', String(x === b)); });
   $('#cGo').addEventListener('click', buildCourse);
+  $('#cNoChain').checked = noChain;
+  $('#cNoChain').addEventListener('change', e => {
+    noChain = e.target.checked; try { localStorage.setItem(NOCHAIN, noChain ? '1' : '0'); } catch (err) { }
+    if (course && !course.saved) course.slots.forEach((s, n) => { if (THEMES[s.t] && !s.fixed) rethemeSlot(n); });
+  });
   $('#cWhere').addEventListener('keydown', e => { if (e.key === 'Enter' && $('#cWhereSug').hidden) { e.preventDefault(); buildCourse(); } });
   $('#cOut').addEventListener('click', e => {
     const tn = e.target.closest('[data-tnav]');
     if (tn) { const s = course.slots[+tn.dataset.tnav]; openTrailMap(s.cands[s.i]); return; }
+    const tm = e.target.closest('[data-thm]');
+    if (tm) { const [n, k] = tm.dataset.thm.split(':'); rethemeSlot(+n, k); return; }
     const pk = e.target.closest('[data-pick]');
     if (pk) {
       const [n, i] = pk.dataset.pick.split(':').map(Number), s = course.slots[n];
