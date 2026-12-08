@@ -388,7 +388,9 @@ body.outmode .tabs,body.outmode #addForm{display:none}
 .agrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;margin-top:16px}
 .acard{display:flex;flex-direction:column;gap:6px;padding:14px;border:1.5px solid var(--line);border-radius:14px;background:var(--card);cursor:pointer}
 .acard.r2{border-color:var(--hot);box-shadow:0 0 0 1px var(--hot) inset}
-.atop{display:flex;gap:6px;align-items:baseline}
+.atop{display:flex;gap:10px;align-items:center}
+.aico{width:52px;height:52px;border-radius:12px;object-fit:cover;flex:none;background:var(--line)}.aico.big{width:72px;height:72px;vertical-align:middle;margin-right:12px}
+.adlg-in h3{display:flex;align-items:center}
 .anew{font-size:11px;font-weight:800;color:#fff;background:var(--hot);border-radius:6px;padding:1px 6px;flex:none}
 .abadges{display:flex;flex-wrap:wrap;gap:4px}
 .ab{font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--line);color:var(--ink);white-space:nowrap}
@@ -401,4 +403,4 @@ body.outmode .tabs,body.outmode #addForm{display:none}
 .adlg{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.5);display:grid;place-items:center;padding:16px}
 .adlg-in{background:var(--card);color:var(--ink);border-radius:16px;padding:20px;max-width:440px;width:100%;max-height:85vh;overflow:auto}
 .adlg-in h3{margin:0 0 12px}.adlg-in dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0 0 14px;font-size:14px}.adlg-in dt{color:var(--mute)}.adlg-in dd{margin:0}
-@media(max-width:600px){.agrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.acard{padding:10px;gap:4px}.acard .dtitle{font-size:14px}.ab{font-size:11px;padding:1px 6px}.abtn{min-height:34px;padding:0 8px;font-size:13px}.abtns{flex-wrap:wrap}}
+@media(max-width:600px){.agrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.acard{padding:10px;gap:4px}.acard .dtitle{font-size:14px}.ab{font-size:11px;padding:1px 6px}.abtn{min-height:34px;padding:0 8px;font-size:13px}.abtns{flex-wrap:wrap}.aico{width:44px;height:44px;border-radius:10px}.atop{gap:8px}}

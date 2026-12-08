@@ -1312,6 +1312,10 @@ function apkList() {
   }[apkSort];
   return l.sort(cmp);
 }
+// 그림·페이지는 apkvision.org 주소만 씀 (그 밖의 주소는 무시)
+const apkOk = u => typeof u === 'string' && /^https:\/\/apkvision\.org\//.test(u) ? u : '';
+const apkImg = g => esc(apkOk(g.img));
+const apkPage = g => apkOk(g.url) || 'https://www.google.com/search?q=' + encodeURIComponent('site:apkvision.org ' + g.title);
 function acard(g) {
   const had = inMine(g.title), isNew = apkNew?.has(g.id), hidden = (apk.hidden || []).includes(g.id);
   const badges = [g.rec === 2 ? '<span class="ab rec">★★ 강추</span>' : g.rec === 1 ? '<span class="ab rec">★ 추천</span>' : '',
@@ -1320,11 +1324,11 @@ function acard(g) {
     APK_TY[g.type] ? `<span class="ab">${APK_TY[g.type]}</span>` : '', g.owned ? '<span class="ab own">보유</span>' : ''].join('');
   const stat = [typeof g.works_pct === 'number' ? `작동 ${g.works_pct}%` : '', typeof g.rating === 'number' ? `★${g.rating.toFixed(1)}` : ''].filter(Boolean).join(' · ');
   return `<div class="acard ${g.rec === 2 ? 'r2' : ''}" data-apkd="${esc(g.id)}">
-    <div class="atop">${isNew ? '<span class="anew">NEW</span>' : ''}<b class="dtitle">${esc(g.title)}</b></div>
+    <div class="atop">${apkImg(g) ? `<img class="aico" src="${apkImg(g)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<div>${isNew ? '<span class="anew">NEW</span> ' : ''}<b class="dtitle">${esc(g.title)}</b></div></div>
     <div class="abadges">${badges}</div>
     <div class="dsub">${[g.genre, g.version, g.date && g.date.slice(5).replace('-', '/')].filter(Boolean).map(esc).join(' · ')}</div>
     ${g.memo ? `<div class="amemo">${esc(g.memo)}</div>` : ''}${stat ? `<div class="astat">${stat}</div>` : ''}
-    <div class="abtns">${had ? '<button type="button" class="abtn" disabled>내 목록 ✓</button>' : `<button type="button" class="abtn pri" data-apkadd="${esc(g.id)}">+ 내 목록</button>`}<button type="button" class="abtn" data-apkhide="${esc(g.id)}">${hidden ? '다시 보기' : '숨기기'}</button></div>
+    <div class="abtns">${had ? '<button type="button" class="abtn" disabled>내 목록 ✓</button>' : `<button type="button" class="abtn pri" data-apkadd="${esc(g.id)}">+ 내 목록</button>`}<a class="abtn" href="${esc(apkPage(g))}" target="_blank" rel="noopener noreferrer">apkvision</a><button type="button" class="abtn" data-apkhide="${esc(g.id)}">${hidden ? '다시 보기' : '숨기기'}</button></div>
   </div>`;
 }
 function renderApk() {
@@ -1349,8 +1353,8 @@ function apkDetail(id) {
     ['장르', g.genre], ['플랫폼', g.platform], ['버전', g.version], ['게시일', g.date], ['목록에 들어온 날', g.added_at], ['작동률', typeof g.works_pct === 'number' ? g.works_pct + '%' : ''], ['평점', g.rating], ['보유', g.owned ? '예' : ''], ['메모', g.memo]]
     .filter(([, v]) => v != null && v !== '');
   const d = document.createElement('div'); d.className = 'adlg';
-  d.innerHTML = `<div class="adlg-in" role="dialog" aria-modal="true" aria-label="${esc(g.title)}"><h3>${esc(g.title)}</h3><dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
-    <div class="abtns"><a class="abtn" href="https://www.google.com/search?q=${encodeURIComponent(g.title + ' 게임')}" target="_blank" rel="noopener">구글 검색</a><button type="button" class="abtn pri" data-aclose>닫기</button></div></div>`;
+  d.innerHTML = `<div class="adlg-in" role="dialog" aria-modal="true" aria-label="${esc(g.title)}"><h3>${apkImg(g) ? `<img class="aico big" src="${apkImg(g)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}${esc(g.title)}</h3><dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+    <div class="abtns"><a class="abtn" href="${esc(apkPage(g))}" target="_blank" rel="noopener noreferrer">apkvision에서 보기</a><a class="abtn" href="https://www.google.com/search?q=${encodeURIComponent(g.title + ' 게임')}" target="_blank" rel="noopener">구글</a><button type="button" class="abtn pri" data-aclose>닫기</button></div></div>`;
   d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-aclose]')) d.remove(); });
   document.body.appendChild(d);
 }
