@@ -49,6 +49,8 @@ async function loadAll() {
   const remote = new Set(data.map(r => r.id)), pending = [...places.values()].filter(p => !remote.has(p.id) && p.localOnly);
   places.clear(); for (const r of data) if (r.data) places.set(r.id, { ...r.data, id: r.id });
   for (const p of pending) { delete p.localOnly; put(p); }
+  // 예전에 경유지로 만들어 저장한 선은 지움 (정확도가 낮아 기능을 뺌)
+  for (const p of [...places.values()]) if (p.track?.src === 'auto') { const { track, ...rest } = p; put(rest); }
   saveCache(); render();
 }
 function subscribe() {
@@ -609,41 +611,6 @@ function getWalk(a, b, v = []) {
   }).catch(() => { wkFlight.delete(k); return null; });
   wkFlight.set(k, pr); return pr;
 }
-// 경유지로 코스 선 만들기: 메모의 경유 문구(→, >, ~ …)를 순서대로, 앞 지점 근처에서 찾아 점을 찍고
-// 카카오 도보 경로로 이어 붙임 (한 번에 경유지 5곳까지라 구간을 나눠 호출). 고도는 없음
-function viaNames(t) {
-  const skip = new Set([tnorm(t.st), tnorm(t.en)]);
-  return [...new Set((t.via || '').split(/\s*(?:→|->|>|~|ㆍ|·|,|\(|\)|\s-\s)\s*/).map(w => w.replace(/^\d+\s*[.)]\s*/, '').trim()).filter(w => w.length >= 2 && w.length <= 20 && !skip.has(tnorm(w))))];
-}
-async function autoTrack(x) {
-  const t = x.trail; if (!x.lat) return null;
-  const names = [...viaNames(t), ...(t.en && t.en !== t.st ? [t.en] : [])];
-  if (!names.length) return null;
-  const marks = [{ name: x.name, lat: x.lat, lng: x.lng }];
-  let prev = marks[0];
-  for (const nm of names.slice(0, 14)) {
-    const r = await kSearch(nm, { at: prev, radius: 3000, sort: 'acc' }).catch(() => []);
-    // 이름이 비슷하고 앞 지점에서 가까운 곳
-    const best = r.slice(0, 6).map(y => ({ y, sc: dist(prev, y) - 800 * (likeName(nm, y.name) + likeName(y.name, nm)) })).sort((a, b) => a.sc - b.sc)[0]?.y;
-    if (!best || dist(prev, best) > 3000 || marks.some(m => dist(m, best) < 60)) continue;
-    const m = { name: nm, lat: best.lat, lng: best.lng }; marks.push(m); prev = m;
-  }
-  if (t.ea) { // 도착지는 주소로 확정
-    const g = await geocode(t.ea).catch(() => null);
-    if (g && dist(x, g) < 20000) { const i = marks.findIndex(m => m.name === t.en); if (i > 0) marks.splice(i, 1); marks.push({ name: t.en, lat: g.lat, lng: g.lng }); }
-  }
-  if (t.cy === '순환' && dist(marks.at(-1), marks[0]) > 200) marks.push({ ...marks[0] });
-  if (marks.length < 2) return null;
-  const points = [];
-  for (let i = 0; i < marks.length - 1; i += 6) { // 출발 + 경유 5 + 도착 = 7점씩, 끝점을 겹쳐서
-    const seg = marks.slice(i, i + 7); if (seg.length < 2) break;
-    const w = await getWalk(seg[0], seg.at(-1), seg.slice(1, -1));
-    const add = w?.points?.length ? w.points.map(p => [p[0], p[1], null]) : seg.map(m => [m.lng, m.lat, null]);
-    points.push(...(points.length ? add.slice(1) : add));
-  }
-  return points.length > 1 ? { points, marks: marks.map(m => [m.lng, m.lat, m.name]), src: 'auto' } : null;
-}
-
 // 코스 선(트랙): 직접 올린 GPX → 두루누비 GPX → 오픈스트리트맵 → 없음 (받은 건 기기에 기억)
 let trkCache = (() => { try { return JSON.parse(localStorage.getItem('jjam-track2') || '{}'); } catch (e) { return {}; } })();
 const trkMem = new Map(), trkFlight = new Map();
@@ -653,14 +620,14 @@ function saveTrk(k, v) {
   while (ks.length > 25) delete trkCache[ks.shift()];
   for (let i = 0; i < 5; i++) { try { localStorage.setItem('jjam-track2', JSON.stringify(trkCache)); break; } catch (e) { const o = Object.keys(trkCache)[0]; if (!o) break; delete trkCache[o]; } }
 }
-const trkKey = x => x.pid && places.get(x.pid)?.track ? 'up:' + x.pid : x.trail?.id ? 'tr:' + x.trail.id : null;
+const trkKey = x => x.pid && places.get(x.pid)?.track && places.get(x.pid).track.src !== 'auto' ? 'up:' + x.pid : x.trail?.id ? 'tr:' + x.trail.id : null;
 // 지금 바로 알 수 있는 트랙 (없으면 null, 모르면 undefined)
 function trackNow(x) {
-  const up = x.pid && places.get(x.pid)?.track; if (up) return withStats(up);
+  const up = x.pid && places.get(x.pid)?.track; if (up && up.src !== 'auto') return withStats(up);
   const k = trkKey(x); if (!k) return null;
   if (trkMem.has(k)) return trkMem.get(k);
   const c = trkCache[k];
-  if (c && (c.v || Date.now() - c.t < 7 * 864e5)) { const v = c.v ? withStats(c.v) : null; trkMem.set(k, v); return v; }
+  if (c && c.v?.src !== 'auto' && (c.v || Date.now() - c.t < 7 * 864e5)) { const v = c.v ? withStats(c.v) : null; trkMem.set(k, v); return v; }
   return undefined;
 }
 function withStats(tr) { if (!tr) return null; if (!tr.st) Object.defineProperty(tr, 'st', { value: trackStats(tr.points), enumerable: false }); return tr; }
@@ -677,15 +644,12 @@ function getTrack(x) {
     if (!tr && x.lat) { const o = await osmTrack(x.title || t.g || x.name, x, t.km).catch(() => null); if (o) tr = { points: simplify(o.points, 4), branches: (o.branches || []).slice(0, 12).map(g => simplify(g, 6, 200)), name: o.name, src: 'osm' }; }
     // 너무 먼 데서 시작하면(이름만 같은 다른 길) 버림
     if (tr && x.lat && Math.min(hav(tr.points[0], [x.lng, x.lat]), hav(tr.points.at(-1), [x.lng, x.lat])) > 3000) tr = null;
-    if (!tr && x.lat && t.via) tr = await autoTrack(x).catch(() => null);
     saveTrk(k, tr); trkFlight.delete(k);
-    const own = tr?.src === 'auto' && x.pid && places.get(x.pid);
-    if (own && !own.track) put({ ...own, track: { ...tr } }); // 만든 선은 항목에 저장 (다른 기기도 같은 선)
     const v = withStats(tr); trkMem.set(k, v); return v;
   })();
   trkFlight.set(k, pr); return pr;
 }
-const TRSRC = { gpx: '두루누비 GPX', upload: '내가 올린 GPX', osm: 'OpenStreetMap', auto: '경유지로 만든 선(추정)' };
+const TRSRC = { gpx: '두루누비 GPX', upload: '내가 올린 GPX', osm: 'OpenStreetMap' };
 // 트랙 끝을 도착지로 (순환이면 없음)
 function trackEnd(x, tr) {
   if (!tr) return undefined;
@@ -777,7 +741,6 @@ async function openTrailMap(x) {
     tmapObjs.push(new M.Polyline({ map: tmap, path: tr.points.map(p => new M.LatLng(p[1], p[0])), strokeWeight: 6, strokeColor: '#0f6e56', strokeOpacity: .9 }));
     for (const p of tr.points) bounds.extend(new M.LatLng(p[1], p[0]));
     for (const km of tr.st.kms) pin(km, String(km[2]), 'km', 2);
-    for (const m of (tr.marks || []).slice(1, -1)) { const el = document.createElement('span'); el.className = 'cvia'; el.title = m[2]; tmapObjs.push(new M.CustomOverlay({ map: tmap, position: new M.LatLng(m[1], m[0]), content: el, xAnchor: .5, yAnchor: .5, zIndex: 1 })); }
     const loop = hav(tr.points[0], tr.points.at(-1)) < 300;
     pin(tr.points[0], loop ? '출발·도착' : '출발', 'start'); if (!loop) pin(tr.points.at(-1), '도착', 'end');
     const st = tr.st;
@@ -794,7 +757,7 @@ async function openTrailMap(x) {
   tmap.relayout(); tmap.setBounds(bounds, 30, 30, 30, 30);
   const nav = navFor(x, tr); $('#tNav').hidden = !nav; if (nav) $('#tNav').href = nav;
   $('#tGpx').hidden = !tr;
-  const own = x.pid && places.get(x.pid), weak = !tr || tr.src === 'auto' || tr.src === 'osm';
+  const own = x.pid && places.get(x.pid), weak = !tr || tr.src === 'osm';
   $('#tEt').hidden = !(weak && own); $('#tEtOpen').hidden = !own?.et; if (own?.et) $('#tEtOpen').href = own.et;
   tmapObjs.tr = tr;
 }
