@@ -339,3 +339,15 @@ body.outmode .tabs,body.outmode #addForm{display:none}
 @media(max-width:600px){.cmap{height:220px}}
 .leglink{margin-left:8px;font-weight:700;color:#062a1c;text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
 .cvia{display:block;width:10px;height:10px;border-radius:50%;background:#13a06f;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+
+/* 코스 지도 크게 보기 */
+.tsheet{max-width:640px}
+.tmap{height:min(55vh,420px);border-radius:14px;overflow:hidden;background:#e8efe9;margin:8px 0}
+.tinfo{margin:6px 0;font-size:14px;font-weight:500}
+.there{margin:4px 0;font-size:14px;color:#0b3d29;font-weight:700;min-height:1em}
+.elev{width:100%;height:64px;display:block}
+.minielev .elev{height:36px;margin-top:4px}
+.cpin.km{min-width:0;height:20px;padding:0 5px;font-size:11px;line-height:14px;border-width:2px;background:#fff;color:#0f6e56;border-color:#0f6e56}
+.cpin.start{background:#185fa5}.cpin.end{background:#a32d2d}
+.medot{display:block;width:16px;height:16px;border-radius:50%;background:#2563eb;border:3px solid #fff;box-shadow:0 0 0 6px rgba(37,99,235,.25)}
+.ogpx label.mini{margin-top:6px;width:max-content}

@@ -1,5 +1,6 @@
 // 같이 시간 나면 — 같이 갈 곳(등산·트래킹·쇼핑·카페·맛집)을 모아 두고, 반나절·하루 코스로 묶기
 import * as CFG from './config.js';
+import { parseGpx, simplify, stats as trackStats, elevSvg, nearestOn, osmTrack, hav } from './track.js';
 const KAKAO_KEY = CFG.KAKAO_JS_KEY || '';
 
 const $ = s => document.querySelector(s);
@@ -164,7 +165,7 @@ async function trailStart(t) {
   if (p) { tgeo[t.id] = p; try { localStorage.setItem('jjam-tgeo', JSON.stringify(tgeo)); } catch (e) { } }
   return p;
 }
-const trailInfo = t => ({ id: t.id, src: t.s, km: t.km, m: t.m, lv: t.lv, cy: t.cy, st: t.st, en: t.en, via: t.via, pk: t.pk, g: t.g, d: t.d });
+const trailInfo = t => ({ id: t.id, src: t.s, gpx: t.gpx, km: t.km, m: t.m, lv: t.lv, cy: t.cy, st: t.st, en: t.en, via: t.via, pk: t.pk, g: t.g, d: t.d });
 function trailMemo(t) {
   return [t.d, t.st ? `${t.st} → ${t.en || ''}` : '', t.via ? '경유: ' + t.via : '', t.pk ? '주차: ' + t.pk : ''].filter(Boolean).join('\n');
 }
@@ -316,7 +317,7 @@ function card(p) {
     <div class="pc-top"><span class="otag">${C.e} ${C.n}</span>${p.visited ? '<span class="otag v">가봤음</span>' : ''}${p.place?.lat ? '' : '<span class="otag w">위치 없음</span>'}</div>
     <h3>${esc(p.title)}</h3>${p.trail ? `<p class="pc-trail">${esc(trailLine(p.trail))}</p>` : ''}${sub ? `<p class="pc-sub">${esc(sub)}</p>` : ''}${p.memo ? `<p class="pc-memo">${esc(p.memo)}</p>` : ''}
     ${buzzCats(p.cat) && p.place ? `<div class="buzz" data-bzp="${esc(p.id)}">${(b => photosHtml(b) + buzzHtml(b))(bzGet({ ...p.place, name: p.place.name || p.title }))}</div>` : ''}
-    <div class="pc-acts">${naverA(p)}${buzzCats(p.cat) && p.place ? socialA({ ...p.place, name: p.place.name || p.title }) : ''}${p.trail && p.place?.lat ? `<button class="mini" data-tnavp="${esc(p.id)}">🥾 코스 길찾기</button>` : ''}${p.place?.lat ? `<button class="mini" data-from="${esc(p.id)}">이 곳으로 코스 짜기</button>` : ''}</div>
+    <div class="pc-acts">${naverA(p)}${buzzCats(p.cat) && p.place ? socialA({ ...p.place, name: p.place.name || p.title }) : ''}${(p.trail || p.track) && p.place?.lat ? `<button class="mini" data-tnavp="${esc(p.id)}">🗺 코스 지도</button>` : ''}${p.place?.lat ? `<button class="mini" data-from="${esc(p.id)}">이 곳으로 코스 짜기</button>` : ''}</div>
   </article>`;
 }
 function render() {
@@ -381,6 +382,9 @@ function drawEdit() {
   $('#oTitle').placeholder = walk ? (p.cat === 'hike' ? '산·코스 이름으로 찾기 (예: 북한산, 관악산)' : '길 이름·동네로 찾기 (예: 둘레길, 강화)') : '이름으로 찾기 — 고르면 위치까지 저장돼요';
   $('#oTrail').innerHTML = p.trail ? `<span class="otag">${esc(SRC[p.trail.src] || '')}</span><small>${esc(trailLine(p.trail))}${p.trail.st ? ` · ${esc(p.trail.st)} → ${esc(p.trail.en || '')}` : ''}</small><button type="button" class="mini" id="oUntrail">코스 정보 빼기</button>` : '';
   $('#oTrail').hidden = !p.trail;
+  $('#oGpxBox').hidden = !walk;
+  const gs = p.track ? withStats(p.track).st : null;
+  $('#oGpx').innerHTML = gs ? `<span class="otag">🗺 ${esc(p.track.name || 'GPX')}</span><small>${(gs.dist / 1000).toFixed(1)}km${gs.hasE ? ` · 오르막 +${gs.up}m` : ''}</small><button type="button" class="mini" id="oUngpx">빼기</button>` : '<small class="mute">올리면 코스 선을 이 파일대로 그려요</small>';
   $('#oLocBox').hidden = !walk;
   const pl = p.place;
   $('#oPlace').innerHTML = pl ? `<span class="otag">📍 ${esc(pl.name)}</span><small class="mute">${esc(pl.addr || '')}</small><button type="button" class="mini" id="oUnplace">빼기</button>` : `<small class="mute">${walk ? '위치를 찾아 고르면 코스 짜기에 쓸 수 있어요' : '목록에서 가게를 고르면 위치가 저장돼요'}</small>`;
@@ -488,7 +492,16 @@ async function pickTrail(x) {
   me.title = t.n; $('#oTitle').value = t.n; me.cat = t.k; me.trail = trailInfo(t);
   if (!$('#oMemo').value.trim()) $('#oMemo').value = trailMemo(t);
   drawEdit(); $('#oPlace').innerHTML = '<small class="mute">출발지 위치 찾는 중…</small>';
-  const p = await trailStart(t).catch(e => { toast(e.message); return null; });
+  let p = null;
+  if (t.gpx) { // GPX가 있으면 그 출발점이 가장 정확
+    const tr = await getTrack({ trail: trailInfo(t), title: t.n, name: t.st || t.n }).catch(() => null);
+    if (tr) {
+      const [lng, lat] = tr.points[0];
+      const a = await (async () => { try { const k = await kakao(), S = k.maps.services; return await new Promise(r => new S.Geocoder().coord2Address(lng, lat, (d, st) => r(st === S.Status.OK && d[0] ? (d[0].road_address || d[0].address).address_name : ''))); } catch (e) { return ''; } })();
+      p = { name: t.st || '출발점', addr: a || t.sa || '', jibun: a, lat, lng };
+    }
+  }
+  if (!p) p = await trailStart(t).catch(e => { toast(e.message); return null; });
   if (edit !== me) return;
   if (p) me.place = { name: p.name, addr: p.addr, jibun: p.jibun, lat: p.lat, lng: p.lng, kakao: p.kakao, kid: p.kid };
   else toast('출발지 위치는 직접 찾아 주세요');
@@ -532,6 +545,7 @@ async function resolveTyped() {
 }
 // 코스 출발지와 도착지가 다른 길(편도)은 다음 장소를 도착지 근처에서 찾음
 async function trailEndOf(x) {
+  const tn = x.trail ? trackNow(x) : undefined; if (tn) return trackEnd(x, tn);
   const t = x.trail; if (!t || !t.en || t.cy === '순환' || t.en === t.st || !x.lat) return null;
   const key = 'end:' + (t.id || x.name + t.en);
   if (key in tgeo) return tgeo[key];
@@ -591,53 +605,124 @@ function getWalk(a, b, v = []) {
   }).catch(() => { wkFlight.delete(k); return null; });
   wkFlight.set(k, pr); return pr;
 }
-// 걷기 코스의 경유지: 데이터의 경유 문구(→, >, ~ 로 이어진 이름)를 출발지 근처에서 찾아 좌표로 (기기에 기억)
-function viaNames(t) {
-  const skip = new Set([tnorm(t.st), tnorm(t.en)]);
-  return [...new Set((t.via || '').split(/\s*(?:→|->|>|~|ㆍ|·|,|\(|\)|\s-\s)\s*/).map(w => w.trim()).filter(w => w.length >= 2 && w.length <= 20 && !skip.has(tnorm(w))))];
+// 코스 선(트랙): 직접 올린 GPX → 두루누비 GPX → 오픈스트리트맵 → 없음 (받은 건 기기에 기억)
+let trkCache = (() => { try { return JSON.parse(localStorage.getItem('jjam-track') || '{}'); } catch (e) { return {}; } })();
+const trkMem = new Map(), trkFlight = new Map();
+function saveTrk(k, v) {
+  trkCache[k] = { t: Date.now(), v };
+  const ks = Object.keys(trkCache).sort((x, y) => trkCache[x].t - trkCache[y].t);
+  while (ks.length > 25) delete trkCache[ks.shift()];
+  for (let i = 0; i < 5; i++) { try { localStorage.setItem('jjam-track', JSON.stringify(trkCache)); break; } catch (e) { const o = Object.keys(trkCache)[0]; if (!o) break; delete trkCache[o]; } }
 }
-async function trailVias(x) {
-  const t = x.trail; if (!t || !x.lat) return [];
-  const key = 'via:' + (t.id || x.name + (t.via || '').slice(0, 20));
-  if (tgeo[key]) return tgeo[key];
-  const out = [];
-  for (const nm of viaNames(t).slice(0, 8)) {
-    const r = await kSearch(nm, { at: x, radius: 8000, sort: 'acc' }).catch(() => []);
-    const hit = r.find(y => dist(x, y) < 10000);
-    if (hit && !out.some(o => dist(o, hit) < 60)) out.push({ name: nm, lat: hit.lat, lng: hit.lng });
-  }
-  // 5곳까지 고르게
-  const pick = out.length <= 5 ? out : [0, 1, 2, 3, 4].map(i => out[Math.round(i * (out.length - 1) / 4)]);
-  tgeo[key] = pick; try { localStorage.setItem('jjam-tgeo', JSON.stringify(tgeo)); } catch (e) { }
-  return pick;
+const trkKey = x => x.pid && places.get(x.pid)?.track ? 'up:' + x.pid : x.trail?.id ? 'tr:' + x.trail.id : null;
+// 지금 바로 알 수 있는 트랙 (없으면 null, 모르면 undefined)
+function trackNow(x) {
+  const up = x.pid && places.get(x.pid)?.track; if (up) return withStats(up);
+  const k = trkKey(x); if (!k) return null;
+  if (trkMem.has(k)) return trkMem.get(k);
+  const c = trkCache[k];
+  if (c && (c.v || Date.now() - c.t < 7 * 864e5)) { const v = c.v ? withStats(c.v) : null; trkMem.set(k, v); return v; }
+  return undefined;
 }
-// 걷기 코스 전체 경로 점들: 출발 → 경유지 → 도착(순환이면 출발로)
-async function trailPath(x) {
-  const t = x.trail; if (!t || !x.lat) return null;
-  const end = x.end !== undefined ? x.end : await trailEndOf(x);
-  const vias = await trailVias(x).catch(() => []);
-  const last = end?.lat ? end : t.cy === '순환' && vias.length ? { name: x.name, lat: x.lat, lng: x.lng } : vias.length ? vias.at(-1) : null;
-  if (!last) return null;
-  const mid = last === vias.at(-1) ? vias.slice(0, -1) : vias;
-  return { start: x, vias: mid, end: last };
+function withStats(tr) { if (!tr) return null; if (!tr.st) Object.defineProperty(tr, 'st', { value: trackStats(tr.points), enumerable: false }); return tr; }
+function getTrack(x) {
+  const now = trackNow(x); if (now !== undefined) return Promise.resolve(now);
+  const k = trkKey(x); if (trkFlight.has(k)) return trkFlight.get(k);
+  const t = x.trail;
+  const pr = (async () => {
+    let tr = null;
+    if (t.gpx) {
+      const { data } = await sb.functions.invoke(`${BUZZ_FN}?gpx=${encodeURIComponent(t.gpx)}`, { method: 'GET' }).catch(() => ({}));
+      if (data?.points?.length > 1) tr = { points: data.points, src: 'gpx' };
+    }
+    if (!tr && x.lat) { const o = await osmTrack(x.title || t.g || x.name, x, t.km).catch(() => null); if (o) tr = { points: simplify(o.points, 4), branches: (o.branches || []).slice(0, 12).map(g => simplify(g, 6, 200)), name: o.name, src: 'osm' }; }
+    // 너무 먼 데서 시작하면(이름만 같은 다른 길) 버림
+    if (tr && x.lat && Math.min(hav(tr.points[0], [x.lng, x.lat]), hav(tr.points.at(-1), [x.lng, x.lat])) > 3000) tr = null;
+    saveTrk(k, tr); trkFlight.delete(k);
+    const v = withStats(tr); trkMem.set(k, v); return v;
+  })();
+  trkFlight.set(k, pr); return pr;
+}
+const TRSRC = { gpx: '두루누비 GPX', upload: '내가 올린 GPX', osm: 'OpenStreetMap' };
+// 트랙 끝을 도착지로 (순환이면 없음)
+function trackEnd(x, tr) {
+  if (!tr) return undefined;
+  const e = tr.points.at(-1), s = tr.points[0];
+  if (hav(e, s) < 300) return null;
+  return { name: x.trail?.en || '코스 끝', lat: e[1], lng: e[0] };
+}
+// 트랙 위의 1/3, 2/3 지점 (앱 길찾기 경유지)
+function trackVias(tr) {
+  const st = tr.st, out = [];
+  for (const f of [1 / 3, 2 / 3]) { const i = st.cum.findIndex(c => c >= st.dist * f); const p = tr.points[Math.max(0, i)]; out.push({ lat: p[1], lng: p[0] }); }
+  return out;
 }
 // 카카오맵 앱 도보 길찾기 (경유지 2곳까지), 앱이 없거나 PC면 웹 길찾기
 function kakaoWalkNav(a, b, vias = []) {
-  const v = vias.length > 2 ? [vias[Math.floor(vias.length / 3)], vias[Math.floor(2 * vias.length / 3)]] : vias;
+  const v = vias.slice(0, 2);
   const q = `route?sp=${a.lat},${a.lng}${v[0] ? `&vp=${v[0].lat},${v[0].lng}` : ''}${v[1] ? `&vp2=${v[1].lat},${v[1].lng}` : ''}&ep=${b.lat},${b.lng}&by=FOOT`;
   const web = walkLink(a, b);
   if (isAndroidUA) return `intent://${q}#Intent;scheme=kakaomap;package=net.daum.android.map;S.browser_fallback_url=${encodeURIComponent(web)};end`;
   if (isIOS) return 'kakaomap://' + q;
   return web;
 }
-async function openTrailNav(x, btn) {
-  if (btn) { btn.disabled = true; btn.textContent = '코스 찾는 중…'; }
-  const tp = await trailPath(x).catch(() => null);
-  if (btn) { btn.disabled = false; btn.textContent = '🥾 코스 길찾기'; }
-  if (!tp) return toast('코스 경유지를 못 찾았어요. 네이버 지도로 출발지를 열어 주세요');
-  const u = kakaoWalkNav(tp.start, tp.end, tp.vias);
-  if (u.startsWith('https:')) window.open(u, '_blank', 'noopener'); else location.href = u;
+function navFor(x, tr) {
+  const start = { name: x.name, lat: x.lat, lng: x.lng };
+  if (tr) { const e = tr.points.at(-1); return kakaoWalkNav(start, { name: x.trail?.en || x.title, lat: e[1], lng: e[0] }, trackVias(tr)); }
+  const end = x.end?.lat ? x.end : null;
+  return end ? kakaoWalkNav(start, end) : null;
 }
+
+/* ---------- 코스 지도 (크게 보기): 선, 1km 표시, 고도, 내 위치 ---------- */
+let tmap = null, tmapObjs = [], tWatch = null, tCur = null;
+async function openTrailMap(x) {
+  tCur = x; const dlg = $('#tDlg');
+  $('#tTitle').textContent = x.title || x.name;
+  $('#tInfo').textContent = '코스 선 찾는 중…'; $('#tElev').innerHTML = ''; $('#tHere').textContent = ''; $('#tNav').hidden = true;
+  dlg.classList.add('on');
+  const tr = await getTrack(x).catch(() => null);
+  if (tCur !== x) return;
+  let k; try { k = await kakao(); } catch (e) { $('#tInfo').textContent = e.message; return; }
+  const M = k.maps, box = $('#tMap');
+  if (!tmap || !box.firstChild) { box.innerHTML = ''; tmap = new M.Map(box, { center: new M.LatLng(x.lat, x.lng), level: 5 }); }
+  for (const o of tmapObjs) o.setMap(null); tmapObjs = [];
+  const bounds = new M.LatLngBounds(), pin = (p, txt, cls, z = 3) => { const el = document.createElement('span'); el.className = 'cpin ' + cls; el.textContent = txt; tmapObjs.push(new M.CustomOverlay({ map: tmap, position: new M.LatLng(p[1], p[0]), content: el, xAnchor: .5, yAnchor: .5, zIndex: z })); bounds.extend(new M.LatLng(p[1], p[0])); };
+  if (tr) {
+    for (const g of tr.branches || []) tmapObjs.push(new M.Polyline({ map: tmap, path: g.map(p => new M.LatLng(p[1], p[0])), strokeWeight: 3, strokeColor: '#7f77dd', strokeOpacity: .6, strokeStyle: 'shortdash' }));
+    tmapObjs.push(new M.Polyline({ map: tmap, path: tr.points.map(p => new M.LatLng(p[1], p[0])), strokeWeight: 6, strokeColor: '#0f6e56', strokeOpacity: .9 }));
+    for (const p of tr.points) bounds.extend(new M.LatLng(p[1], p[0]));
+    for (const km of tr.st.kms) pin(km, String(km[2]), 'km', 2);
+    const loop = hav(tr.points[0], tr.points.at(-1)) < 300;
+    pin(tr.points[0], loop ? '출발·도착' : '출발', 'start'); if (!loop) pin(tr.points.at(-1), '도착', 'end');
+    const st = tr.st;
+    $('#tInfo').textContent = [`${(st.dist / 1000).toFixed(1)}km`, x.trail?.m ? '약 ' + dur(x.trail.m) : '', st.hasE ? `오르막 +${st.up}m · 최고 ${st.maxE}m` : '', '선: ' + (TRSRC[tr.src] || tr.src)].filter(Boolean).join(' · ');
+    $('#tElev').innerHTML = elevSvg(tr.points, st, 320, 64);
+  } else {
+    pin([x.lng, x.lat], '출발', 'start'); if (x.end?.lat) pin([x.end.lng, x.end.lat], '도착', 'end');
+    $('#tInfo').textContent = '이 코스는 선 데이터가 없어요. 출발·도착만 보여요. 코스 GPX를 올리면 선으로 그려 줘요.';
+  }
+  tmap.relayout(); tmap.setBounds(bounds, 30, 30, 30, 30);
+  const nav = navFor(x, tr); $('#tNav').hidden = !nav; if (nav) $('#tNav').href = nav;
+  tmapObjs.tr = tr;
+}
+function closeTrailMap() { $('#tDlg').classList.remove('on'); tCur = null; if (tWatch != null) { navigator.geolocation.clearWatch(tWatch); tWatch = null; } $('#tMe').setAttribute('aria-pressed', 'false'); }
+async function toggleMe() {
+  if (tWatch != null) { navigator.geolocation.clearWatch(tWatch); tWatch = null; $('#tMe').setAttribute('aria-pressed', 'false'); $('#tHere').textContent = ''; return; }
+  if (!navigator.geolocation) return toast('이 브라우저는 위치를 지원하지 않아요');
+  const k = await kakao(), M = k.maps; let dot = null;
+  $('#tMe').setAttribute('aria-pressed', 'true');
+  tWatch = navigator.geolocation.watchPosition(pos => {
+    const p = [pos.coords.longitude, pos.coords.latitude], ll = new M.LatLng(p[1], p[0]);
+    if (!dot) { const el = document.createElement('span'); el.className = 'medot'; dot = new M.CustomOverlay({ map: tmap, position: ll, content: el, xAnchor: .5, yAnchor: .5, zIndex: 5 }); tmapObjs.push(dot); tmap.panTo(ll); } else dot.setPosition(ll);
+    const tr = tmapObjs.tr;
+    if (tr) {
+      const n = nearestOn(tr.points, tr.st, p);
+      $('#tHere').textContent = n.off > 150 ? `코스에서 ${n.off >= 1000 ? (n.off / 1000).toFixed(1) + 'km' : Math.round(n.off) + 'm'} 떨어져 있어요` : `코스 ${Math.round(n.frac * 100)}% 지점 · 남은 거리 ${((1 - n.frac) * tr.st.dist / 1000).toFixed(1)}km`;
+      $('#tElev').innerHTML = elevSvg(tr.points, tr.st, 320, 64, n.off <= 150 ? n.frac : null);
+    } else $('#tHere').textContent = '';
+  }, () => { toast('위치 권한을 허락해 주세요'); toggleMe(); }, { enableHighAccuracy: true, maximumAge: 5000 });
+}
+
 // 카카오맵 도보 길찾기 링크 (앱이 있으면 앱으로)
 const walkLink = (a, b) => `https://map.kakao.com/link/by/walk/${encodeURIComponent(a.name || '출발')},${a.lat},${a.lng}/${encodeURIComponent(b.title || b.name || '도착')},${b.lat},${b.lng}`;
 
@@ -678,18 +763,17 @@ async function drawMap() {
   if (pts.length > 1) cmap.setBounds(bounds, 40, 30, 30, 30); else cmap.setCenter(LL(pts[0]));
   // 도보 경로를 받아 오면 직선을 실제 길로 바꾸고, 이동 시간 문구도 실제 값으로 다시 그림
   const mySig = sig; let changed = false;
-  // 걷기 코스: 출발 → 경유지 → 도착을 실제 도보 경로로 (초록 실선), 경유지는 작은 점으로
+  // 걷기 코스: 코스 선(GPX·OSM)이 있으면 그 선을 초록 실선으로, 1km마다 작은 표시. 도착지가 바뀌면 다음 구간도 다시 그림
   const trailJobs = course.slots.map(s => s.cands[s.i]).filter(x => x?.trail && x.lat).map(async x => {
-    const tp = await trailPath(x).catch(() => null); if (!tp || cmapSig !== mySig) return;
-    for (const v of tp.vias) {
-      const el = document.createElement('span'); el.className = 'cvia'; el.title = v.name;
-      cmapObjs.push(new M.CustomOverlay({ map: cmap, position: new M.LatLng(v.lat, v.lng), content: el, xAnchor: .5, yAnchor: .5, zIndex: 1 }));
-    }
-    const w = await getWalk(tp.start, tp.end, tp.vias); if (!w || cmapSig !== mySig) return;
-    const i = legs.findIndex(l => l.trail && l.a.lat === x.lat && l.a.lng === x.lng), path = w.points.map(p => new M.LatLng(p[1], p[0]));
-    const opt = { strokeColor: '#13a06f', strokeStyle: 'solid', strokeOpacity: .9, strokeWeight: 6 };
-    if (i >= 0) { lines[i].setPath(path); lines[i].setOptions(opt); }
-    else cmapObjs.push(new M.Polyline({ map: cmap, path, ...opt }));
+    const known = trackNow(x) !== undefined, tr = await getTrack(x).catch(() => null);
+    if (!known && cmapSig === mySig) changed = true; // 카드의 '코스 선' 문구 다시 그리기
+    if (!tr || cmapSig !== mySig) return;
+    const path = tr.points.map(p => new M.LatLng(p[1], p[0])), opt = { strokeColor: '#0f6e56', strokeStyle: 'solid', strokeOpacity: .9, strokeWeight: 6 };
+    const i = legs.findIndex(l => l.trail && l.a.lat === x.lat && l.a.lng === x.lng);
+    if (i >= 0) { lines[i].setPath(path); lines[i].setOptions(opt); } else cmapObjs.push(new M.Polyline({ map: cmap, path, ...opt }));
+    for (const km of tr.st.kms) { const el = document.createElement('span'); el.className = 'cpin km'; el.textContent = km[2]; cmapObjs.push(new M.CustomOverlay({ map: cmap, position: new M.LatLng(km[1], km[0]), content: el, xAnchor: .5, yAnchor: .5, zIndex: 1 })); }
+    const e = trackEnd(x, tr), old = x.end;
+    if (e !== undefined && (!!e !== !!old || (e && old && dist(e, old) > 150))) { x.end = e; changed = true; }
   });
   await Promise.all([...trailJobs, ...legs.map(async (l, i) => {
     if (l.trail || dist(l.a, l.b) > WALK_MAX || dist(l.a, l.b) < 40) return;
@@ -730,8 +814,8 @@ function drawCourse(saved) {
     const inList = x.pid || list().some(p => p.place?.kid && p.place.kid === x.kid);
     html += `<li class="stop" style="--c:${C.c}"><div class="when"><b>${esc(s.time)}</b><small>${esc(s.label)}</small></div>
       <div class="sbody"><div class="pc-top"><span class="otag">${C.e} ${C.n}</span>${badge}</div>
-      <h3>${esc(x.title || x.name)}</h3><p class="pc-sub">${esc([x.title && x.title !== x.name ? (x.trail ? '출발 ' : '') + x.name : '', x.rec && !x.pub ? (x.kcat || '').split(' > ').pop() : '', region(x.jibun || x.addr)].filter(Boolean).join(' · '))}</p>${x.trail ? `<p class="pc-trail">${esc(trailLine(x.trail))}${x.end ? ` · 도착 ${esc(x.end.name)}` : ''}</p>` : ''}${buzzCats(x.cat) && !x.trail ? `<div class="buzz">${photosHtml(bzGet(x))}${buzzHtml(bzGet(x)) || (course.buzzed ? '' : '<small class="mute">후기 세는 중…</small>')}</div>` : ''}
-      <div class="pc-acts">${naverA({ title: x.name, naver: x.naver, place: x, trail: x.trail }, undefined, x.pid)}${buzzCats(x.cat) && !x.trail ? socialA(x) : ''}${x.trail ? `<button class="mini" data-tnav="${n}">🥾 코스 길찾기</button>` : ''}${x.rec && !inList ? `<button class="mini" data-keep="${n}">☆ 목록에 담기</button>` : ''}</div>${s.cands.length > 1 && !s.fixed && !saved ? stripHtml(s, n, prev) : ''}</div></li>`;
+      <h3>${esc(x.title || x.name)}</h3><p class="pc-sub">${esc([x.title && x.title !== x.name ? (x.trail ? '출발 ' : '') + x.name : '', x.rec && !x.pub ? (x.kcat || '').split(' > ').pop() : '', region(x.jibun || x.addr)].filter(Boolean).join(' · '))}</p>${x.trail ? `<p class="pc-trail">${esc(trailLine(x.trail))}${x.end ? ` · 도착 ${esc(x.end.name)}` : ''}</p>${(tr => tr ? `<div class="minielev">${elevSvg(tr.points, tr.st, 320, 36)}</div><small class="mute">코스 선: ${esc(TRSRC[tr.src] || '')} · ${(tr.st.dist / 1000).toFixed(1)}km${tr.st.hasE ? ` · 오르막 +${tr.st.up}m` : ''}</small>` : tr === null ? '<small class="mute">코스 선 없음 · 출발·도착만 표시</small>' : '')(trackNow(x))}` : ''}${buzzCats(x.cat) && !x.trail ? `<div class="buzz">${photosHtml(bzGet(x))}${buzzHtml(bzGet(x)) || (course.buzzed ? '' : '<small class="mute">후기 세는 중…</small>')}</div>` : ''}
+      <div class="pc-acts">${naverA({ title: x.name, naver: x.naver, place: x, trail: x.trail }, undefined, x.pid)}${buzzCats(x.cat) && !x.trail ? socialA(x) : ''}${x.trail ? `<button class="mini" data-tnav="${n}">🗺 코스 지도</button>` : ''}${x.rec && !inList ? `<button class="mini" data-keep="${n}">☆ 목록에 담기</button>` : ''}</div>${s.cands.length > 1 && !s.fixed && !saved ? stripHtml(s, n, prev) : ''}</div></li>`;
     prev = x.end ? { ...x.end, isEnd: true } : x;
   });
   const last = course.slots.at(-1).cands[course.slots.at(-1).i];
@@ -781,7 +865,7 @@ function bind() {
   document.getElementById('out').addEventListener('click', e => {
     if (e.target.closest('[data-oadd]')) return openEdit();
     const tp = e.target.closest('[data-tnavp]');
-    if (tp) { const p = places.get(tp.dataset.tnavp); openTrailNav({ ...toStop(p) }, tp); return; }
+    if (tp) { const p = places.get(tp.dataset.tnavp); openTrailMap({ ...toStop(p), trail: p.trail || {} }); return; }
     const f = e.target.closest('[data-from]');
     if (f) { courseFrom(places.get(f.dataset.from)); return; }
     const cs = e.target.closest('[data-course]');
@@ -811,6 +895,24 @@ function bind() {
     const t = shareText, old = places.get(b.dataset.attach); closeEdit(); if (old) attachNaver(old, parseNaver(t), t);
   });
   $('#oLinks').addEventListener('click', e => { if (e.target.closest('[data-cfrom]')) { const p = places.get(edit.id); closeEdit(); courseFrom(p); } });
+  $('#oGpx').addEventListener('click', e => { if (e.target.id === 'oUngpx') { delete edit.track; drawEdit(); } });
+  $('#oGpxFile').addEventListener('change', async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f || !edit) return;
+    if (f.size > 8e6) return toast('파일이 너무 커요 (8MB까지)');
+    try {
+      const g = parseGpx(await f.text()), pts = simplify(g.points, 5, 1500);
+      edit.track = { points: pts, name: g.name || f.name.replace(/\.gpx$/i, ''), src: 'upload' };
+      if (!$('#oTitle').value.trim()) { edit.title = edit.track.name; $('#oTitle').value = edit.track.name; }
+      if (!edit.place) { // 출발점을 위치로
+        const a = await (async () => { try { const k = await kakao(), S = k.maps.services; return await new Promise(r => new S.Geocoder().coord2Address(pts[0][0], pts[0][1], (d, st) => r(st === S.Status.OK && d[0] ? (d[0].road_address || d[0].address).address_name : ''))); } catch (err) { return ''; } })();
+        edit.place = { name: '출발점', addr: a, jibun: a, lat: pts[0][1], lng: pts[0][0] };
+      }
+      drawEdit(); toast('GPX를 붙였어요');
+    } catch (err) { toast(err.message); }
+  });
+  $('#tClose').addEventListener('click', closeTrailMap);
+  $('#tDlg').addEventListener('click', e => { if (e.target.id === 'tDlg') closeTrailMap(); });
+  $('#tMe').addEventListener('click', toggleMe);
   $('#oTrail').addEventListener('click', e => { if (e.target.id === 'oUntrail') { delete edit.trail; drawEdit(); } });
   $('#oForm').addEventListener('submit', e => {
     e.preventDefault();
@@ -827,7 +929,7 @@ function bind() {
   $('#oForm').addEventListener('input', saveDraft); $('#oForm').addEventListener('change', saveDraft);
   $('#oDlg').addEventListener('click', e => { if (e.target.id === 'oDlg') closeEdit(); });
   $('#oDel').addEventListener('click', () => { const p = places.get(edit.id); closeEdit(); if (p) { del(p.id); toast(`'${p.title}'을(를) 지웠어요`, '되돌리기', () => put(p)); } });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && edit) closeEdit(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { if ($('#tDlg').classList.contains('on')) closeTrailMap(); else if (edit) closeEdit(); } });
 
   // 코스 짜기
   const savedMatches = q => list().filter(p => p.place?.lat && (p.title + ' ' + (p.place.name || '')).toLowerCase().includes(q.toLowerCase())).slice(0, 4)
@@ -843,7 +945,7 @@ function bind() {
   $('#cWhere').addEventListener('keydown', e => { if (e.key === 'Enter' && $('#cWhereSug').hidden) { e.preventDefault(); buildCourse(); } });
   $('#cOut').addEventListener('click', e => {
     const tn = e.target.closest('[data-tnav]');
-    if (tn) { const s = course.slots[+tn.dataset.tnav]; openTrailNav(s.cands[s.i], tn); return; }
+    if (tn) { const s = course.slots[+tn.dataset.tnav]; openTrailMap(s.cands[s.i]); return; }
     const pk = e.target.closest('[data-pick]');
     if (pk) {
       const [n, i] = pk.dataset.pick.split(':').map(Number), s = course.slots[n];

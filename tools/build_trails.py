@@ -55,7 +55,7 @@ for x in json.load(open(dn_json))['response']['body']['items']['item']:
     T.append({'s':'dn', 'k':'trek', 'g':re.sub(r'\s*\d.*$', '', x['crsKorNm']).strip(), 'n':x['crsKorNm'], 'd':clean(x.get('crsSummary') or x.get('crsContents'), 90).lstrip('- '),
       'km':km(x['crsDstnc']), 'm':int(x['crsTotlRqrmHour']) if (x.get('crsTotlRqrmHour') or '').isdigit() else None, 'lv':LV.get(x['crsLevel']),
       'cy':'순환' if x.get('crsCycle') == '순환형' else '편도', 'st':st, 'sa':sa, 'en':me.group(1).strip() if me else '',
-      'rg':reg(sa) if sa else x.get('sigun','')})
+      'rg':reg(sa) if sa else x.get('sigun',''), 'gpx':(x.get('gpxpath') or '').replace('https://www.durunubi.kr/editImgUp.do?filePath=', '')})
 for i, t in enumerate(T):
     t['id'] = f"{t['s']}{i}"
     for k in list(t):
