@@ -165,7 +165,7 @@ async function trailStart(t) {
   if (p) { tgeo[t.id] = p; try { localStorage.setItem('jjam-tgeo', JSON.stringify(tgeo)); } catch (e) { } }
   return p;
 }
-const trailInfo = t => ({ id: t.id, src: t.s, gpx: t.gpx, km: t.km, m: t.m, lv: t.lv, cy: t.cy, st: t.st, en: t.en, via: t.via, pk: t.pk, g: t.g, d: t.d });
+const trailInfo = t => ({ id: t.id, src: t.s, gpx: t.gpx, ea: t.ea, km: t.km, m: t.m, lv: t.lv, cy: t.cy, st: t.st, en: t.en, via: t.via, pk: t.pk, g: t.g, d: t.d });
 function trailMemo(t) {
   return [t.d, t.st ? `${t.st} → ${t.en || ''}` : '', t.via ? '경유: ' + t.via : '', t.pk ? '주차: ' + t.pk : ''].filter(Boolean).join('\n');
 }
@@ -549,6 +549,10 @@ async function trailEndOf(x) {
   const t = x.trail; if (!t || !t.en || t.cy === '순환' || t.en === t.st || !x.lat) return null;
   const key = 'end:' + (t.id || x.name + t.en);
   if (key in tgeo) return tgeo[key];
+  if (t.ea) { // 데이터에 도착지 주소가 있으면 그게 가장 정확
+    const g = await geocode(t.ea).catch(() => null);
+    if (g && dist(x, g) < 20000) { const e = { name: t.en, lat: g.lat, lng: g.lng }; tgeo[key] = e; try { localStorage.setItem('jjam-tgeo', JSON.stringify(tgeo)); } catch (err) { } return e; }
+  }
   const r = await kSearch(t.en, { at: x, radius: 8000, sort: 'acc' }).catch(() => null);
   if (!r) return null;
   const e = r[0] && dist(x, r[0]) < 10000 ? { name: t.en, lat: r[0].lat, lng: r[0].lng } : null;
@@ -623,6 +627,10 @@ async function autoTrack(x) {
     const best = r.slice(0, 6).map(y => ({ y, sc: dist(prev, y) - 800 * (likeName(nm, y.name) + likeName(y.name, nm)) })).sort((a, b) => a.sc - b.sc)[0]?.y;
     if (!best || dist(prev, best) > 3000 || marks.some(m => dist(m, best) < 60)) continue;
     const m = { name: nm, lat: best.lat, lng: best.lng }; marks.push(m); prev = m;
+  }
+  if (t.ea) { // 도착지는 주소로 확정
+    const g = await geocode(t.ea).catch(() => null);
+    if (g && dist(x, g) < 20000) { const i = marks.findIndex(m => m.name === t.en); if (i > 0) marks.splice(i, 1); marks.push({ name: t.en, lat: g.lat, lng: g.lng }); }
   }
   if (t.cy === '순환' && dist(marks.at(-1), marks[0]) > 200) marks.push({ ...marks[0] });
   if (marks.length < 2) return null;

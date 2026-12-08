@@ -41,10 +41,10 @@ for x in rows[1:]:
     key = (n, sa)
     if not n or key in seen: continue
     seen.add(key)
-    route = clean(r['경로정보'], 160)
+    route = clean(r['경로정보'], 320)
     hike = bool(re.search(r'정상|등산|봉\b|봉 |산성|능선', route + ' ' + n + ' ' + r['길소개']))
     T.append({'s':'walk', 'k':'hike' if hike else 'trek', 'g':r['제공기관명'].strip(), 'n':n, 'd':clean(r['길소개'], 90),
-      'km':km(r['총길이']), 'm':mins(r['총소요시간']), 'st':r['시작지점명'].strip(), 'sa':sa, 'en':r['종료지점명'].strip(),
+      'km':km(r['총길이']), 'm':mins(r['총소요시간']), 'st':r['시작지점명'].strip(), 'sa':sa, 'en':r['종료지점명'].strip(), 'ea':r['종료지점소재지도로명주소'].strip() or r['종료지점소재지지번주소'].strip(),
       'via':route, 'rg':reg(sa) or reg(r['종료지점소재지지번주소']) or reg(r['관리기관명'])})
 # 3) 두루누비 (코리아둘레길)
 for x in json.load(open(dn_json))['response']['body']['items']['item']:
