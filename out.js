@@ -572,6 +572,40 @@ async function buildCourse() {
   } catch (e) { $('#cOut').innerHTML = `<p class="cmsg">${esc(e.message)}</p>`; }
   finally { cBusy = false; $('#cGo').disabled = false; }
 }
+// 코스 지도: 번호 핀 + 순서대로 잇는 점선 (직선이라 '대략적인' 경로), 편도 길은 출발→도착을 한 번 더 이음
+let cmap = null, cmapObjs = [], cmapSig = '';
+async function drawMap() {
+  const box = $('#cMap');
+  if (!course) { box.hidden = true; cmapSig = ''; return; }
+  const pts = [];
+  if (course.anchor && !course.anchor.pid && course.anchor.lat) pts.push({ ...course.anchor, kind: 'start' });
+  course.slots.forEach((s, n) => { const x = s.cands[s.i]; if (x?.lat) { pts.push({ ...x, kind: 'stop', n }); if (x.end?.lat) pts.push({ ...x.end, kind: 'end', n }); } });
+  const sig = pts.map(p => p.lat.toFixed(5) + ',' + p.lng.toFixed(5)).join('|');
+  if (pts.length < 1) { box.hidden = true; return; }
+  box.hidden = false;
+  if (sig === cmapSig && cmap) return;
+  cmapSig = sig;
+  let k; try { k = await kakao(); } catch (e) { box.hidden = true; return; }
+  const M = k.maps, LL = (p) => new M.LatLng(p.lat, p.lng);
+  if (!cmap || !box.firstChild) { box.innerHTML = ''; cmap = new M.Map(box, { center: LL(pts[0]), level: 5 }); cmap.setZoomable(true); }
+  for (const o of cmapObjs) o.setMap(null); cmapObjs = [];
+  const bounds = new M.LatLngBounds();
+  // 이동 선
+  cmapObjs.push(new M.Polyline({ map: cmap, path: pts.map(LL), strokeWeight: 4, strokeColor: '#062a1c', strokeOpacity: .75, strokeStyle: 'shortdash' }));
+  pts.forEach((p, i) => {
+    bounds.extend(LL(p));
+    const C = CATS[p.cat] || {}, el = document.createElement('button');
+    el.type = 'button'; el.className = 'cpin' + (p.kind === 'stop' ? '' : ' sub');
+    el.style.setProperty('--c', p.kind === 'stop' ? C.c || '#062a1c' : '#062a1c');
+    el.textContent = p.kind === 'start' ? '출발' : p.kind === 'end' ? '도착' : String(p.n + 1);
+    el.title = p.kind === 'end' ? p.name + ' (도착)' : p.title || p.name;
+    if (p.kind !== 'start') el.addEventListener('click', () => document.querySelectorAll('#cOut .stop')[p.n]?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+    cmapObjs.push(new M.CustomOverlay({ map: cmap, position: LL(p), content: el, yAnchor: .5, xAnchor: .5, zIndex: p.kind === 'stop' ? 3 : 2 }));
+  });
+  cmap.relayout();
+  if (pts.length > 1) cmap.setBounds(bounds, 40, 30, 30, 30); else cmap.setCenter(LL(pts[0]));
+}
+
 // 자리마다 후보 상위 5곳(+지금 고른 곳)을 옆으로 넘기며 고르는 줄
 const TOPN = 5;
 function stripHtml(s, n, from) {
@@ -585,7 +619,7 @@ function stripHtml(s, n, from) {
   }).join('')}</div>`;
 }
 function drawCourse(saved) {
-  if (!course) { $('#cOut').innerHTML = ''; return; }
+  if (!course) { $('#cOut').innerHTML = ''; drawMap().catch(() => { }); return; }
   if (saved) course.saved = saved;
   if (!course.buzzing) { course.buzzing = true; fillCourseBuzz(course).catch(() => { course.buzzed = true; }); }
   let prev = course.anchor, html = '';
@@ -607,6 +641,7 @@ function drawCourse(saved) {
     <a class="btn" href="https://map.kakao.com/link/to/${encodeURIComponent(last.name)},${last.lat},${last.lng}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;text-decoration:none">마지막 장소 길찾기 ↗</a></div>
     <p class="cmsg small">${saved ? '' : '자리마다 아래 줄을 옆으로 넘겨 다른 곳을 고를 수 있어요. 카카오 추천은 최근 3달 블로그·카페 후기(협찬 제외)가 많은 순이에요.'}</p>`;
   for (const [k, v] of scrolls) { const e = document.querySelector(`#cOut [data-strip="${k}"]`); if (e) e.scrollLeft = v; }
+  drawMap().catch(() => { $('#cMap').hidden = true; });
 }
 function setAnchor(a) {
   cAnchor = a;
