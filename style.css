@@ -368,3 +368,11 @@ body.outmode .tabs,body.outmode #addForm{display:none}
 .cthemes small{flex:none;color:var(--mute);font-size:12px;margin-left:2px}
 .dgo{display:inline-grid;place-items:center;width:20px;height:20px;margin-left:6px;border-radius:50%;border:1px solid var(--line);font:700 11px/1 system-ui;color:#4285f4;text-decoration:none;vertical-align:2px}
 .where .soon{background:transparent;border:1px dashed var(--c);color:var(--c)}
+/* 그림 없는 카드: 제목을 크게 */
+.dimg.noimg::after{content:attr(data-ph);position:absolute;inset:0;display:grid;place-items:center;padding:12px;text-align:center;font-weight:800;font-size:15px;color:var(--mute,#888);line-height:1.3}
+@media(max-width:600px){
+  /* 게임 카드(가로 그림)는 한 줄에 2개로 작게 */
+  .dgrid.games{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .dgrid.games .dcard.wide{grid-column:auto}.dgrid.games .dcard.wide .dimg{aspect-ratio:16/9}
+  .dgrid.games .dover{display:none}
+}

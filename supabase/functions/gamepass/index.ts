@@ -147,23 +147,24 @@ async function appSearch(q: string) {
 }
 
 /* 스팀 */
-async function steamName(appid: number) {
+// 이름과 대표 이미지(최근 게임은 이미지 주소에 해시가 붙어 옛 주소로는 안 나옴)
+async function steamInfo(appid: number) {
   try {
     const r = await fetch(`https://store.steampowered.com/api/appdetails?appids=${appid}&cc=kr&l=korean&filters=basic`);
-    const j = await r.json();
-    return j?.[appid]?.data?.name || '';
-  } catch { return ''; }
+    const j = await r.json(), d = j?.[appid]?.data;
+    return { name: d?.name || '', img: d?.header_image || '' };
+  } catch { return { name: '', img: '' }; }
 }
-const steam = () => cached('st', 6 * 3600e3, async () => {
+const steam = () => cached('st2', 6 * 3600e3, async () => {
   const [mp, fc] = await Promise.all([
     fetch('https://api.steampowered.com/ISteamChartsService/GetMostPlayedGames/v1/').then(r => r.json()).catch(() => null),
     fetch('https://store.steampowered.com/api/featuredcategories?cc=kr&l=korean').then(r => r.json()).catch(() => null),
   ]);
   const ranks = (mp?.response?.ranks || []).slice(0, 25);
-  const mostPlayed = (await Promise.all(ranks.map(async (x: { rank: number; appid: number }) => ({ rank: x.rank, appid: x.appid, name: await steamName(x.appid) }))))
+  const mostPlayed = (await Promise.all(ranks.map(async (x: { rank: number; appid: number }) => ({ rank: x.rank, appid: x.appid, ...(await steamInfo(x.appid)) }))))
     .filter(x => x.name);
-  const topSellers = (fc?.top_sellers?.items || []).map((x: { id: number; name: string }) => ({ appid: x.id, name: x.name }));
-  const newReleases = (fc?.new_releases?.items || []).map((x: { id: number; name: string }) => ({ appid: x.id, name: x.name }));
+  const topSellers = (fc?.top_sellers?.items || []).map((x: { id: number; name: string; header_image?: string; large_capsule_image?: string }) => ({ appid: x.id, name: x.name, img: x.header_image || x.large_capsule_image || '' }));
+  const newReleases = (fc?.new_releases?.items || []).map((x: { id: number; name: string; header_image?: string }) => ({ appid: x.id, name: x.name, img: x.header_image || '' }));
   if (!mostPlayed.length && !topSellers.length) throw new Error('steam: no data');
   return { mostPlayed, topSellers, newReleases };
 });

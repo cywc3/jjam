@@ -838,7 +838,8 @@ const rawgItem = x => ({
 });
 const steamItem = x => ({
   src: 'steam', type: 'game', id: x.appid, title: x.name, year: '', overview: x.rank ? `지금 동시접속 ${x.rank}위` : '',
-  img: `https://cdn.akamai.steamstatic.com/steam/apps/${x.appid}/header.jpg`, big: `https://cdn.akamai.steamstatic.com/steam/apps/${x.appid}/header.jpg`, genres: [], where: []
+  // 함수가 준 이미지(최근 게임은 해시 붙은 주소) → 없으면 새 경로 → 옛 경로 순으로 겹쳐서, 앞에 것이 안 뜨면 뒤에 것이 보임
+  img: safeUrl(x.img) || `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${x.appid}/header.jpg`, img2: `https://cdn.akamai.steamstatic.com/steam/apps/${x.appid}/header.jpg`, big: safeUrl(x.img) || `https://cdn.akamai.steamstatic.com/steam/apps/${x.appid}/header.jpg`, genres: [], where: []
 });
 async function rawg(path) {
   if (!settings.rawg) throw new Error('게임 추천은 ⚙ 설정에서 RAWG 키를 넣으면 보여요');
@@ -1185,7 +1186,7 @@ function dcard(it, n) {
   const soonChips = (it.soon || []).filter(x => OTTK[x.k]).map(x => { const d = new Date(x.d + 'T00:00:00'); return `<span class="soon" style="--c:${OTTK[x.k].c}">${OTTK[x.k].name} ${d.getMonth() + 1}/${d.getDate()} 공개</span>`; }).join('');
   const where = it.type === 'game' && !gp ? '' : `<div class="where">${soonChips}${it.where.length || soonChips ? it.where.map(k => k === 'rent' ? '<span>대여·구매만</span>' : k === 'theater' ? '<span class="on" style="--c:#7a5af8">극장 상영 중</span>' : !OTTK[k] ? '' : `<span class="${subs().includes(k) ? 'on' : ''}" style="--c:${OTTK[k].c}">${OTTK[k].name}</span>`).join('') : (it.type === 'game' ? '<span>게임패스 없음</span>' : '<span>국내 스트리밍 없음</span>')}</div>`;
   return `<div class="dcard ${on ? '' : 'off'} ${seen?.exact ? 'seen' : ''} ${it.type === 'game' && !it.poster ? 'wide' : ''}">
-    <div class="dimg" style="${safeUrl(it.img) ? `background-image:url('${safeUrl(it.img)}')` : ''}"><span class="drank">${esc(it.rank || n)}</span>${seen ? `<span class="dseen">${seen.exact ? '봤음' : seen.part ? '일부 시즌 봤음' : '이전 시즌 봤음'}${seen.r ? ' ★' + seen.r : ''}</span>` : ''}
+    <div class="dimg ${safeUrl(it.img) ? '' : 'noimg'}" style="${safeUrl(it.img) ? `background-image:url('${safeUrl(it.img)}')${safeUrl(it.img2) ? `,url('${safeUrl(it.img2)}')` : ''}` : ''}" data-ph="${esc((it.title || '').slice(0, 14))}"><span class="drank">${esc(it.rank || n)}</span>${seen ? `<span class="dseen">${seen.exact ? '봤음' : seen.part ? '일부 시즌 봤음' : '이전 시즌 봤음'}${seen.r ? ' ★' + seen.r : ''}</span>` : ''}
       ${had ? `<button type="button" class="dadd" disabled>${hadIn?.list === 'together' ? '같이 봄 ✓' : '내 목록 ✓'}</button>` : `<span class="dadd2"><button type="button" class="dadd" data-dadd="${esc(it.src + ':' + it.type + ':' + it.id)}" data-dlist="mine">+ 내 목록</button>${it.type !== 'game' ? `<button type="button" class="dadd tog" data-dadd="${esc(it.src + ':' + it.type + ':' + it.id)}" data-dlist="together">+ 같이</button>` : ''}</span>`}</div>
     <div class="dtitle">${esc(it.title)}<a class="dgo" href="https://www.google.com/search?q=${encodeURIComponent(it.title + ' ' + (it.year || '') + (it.type === 'game' ? ' 게임' : it.type === 'movie' ? ' 영화' : ' 드라마'))}" target="_blank" rel="noopener" title="구글에서 찾아보기" aria-label="구글에서 찾아보기">G</a></div>
     <div class="dsub">${[it.year, it.kindUnknown ? '' : { tv: '시리즈', movie: '영화', game: '게임' }[it.type]].filter(Boolean).join(' · ')}</div>
@@ -1231,7 +1232,7 @@ function renderDiscover() {
   const empty = dData.errs[sec.k] ? esc(dData.errs[sec.k])
     : (sec.k === 'taste' || sec.k === 'tasteG') && !(dData.L[sec.k] || []).length ? '목록에 작품을 담고 "하는 중"이나 "다 했음"으로 바꾸면 비슷한 걸 찾아드려요.'
     : dOnlyMine ? '내 구독에서 볼 수 있는 작품이 없어요.' : '보여줄 작품이 없어요.';
-  $('#dLists').innerHTML = `<section class="dsec"><h2>${sec.t}<small>${sub}</small></h2>${list.length ? `<div class="dgrid">${list.map((it, i) => dcard(it, i + 1)).join('')}</div>` : `<p class="dmsg">${empty}</p>`}</section>`;
+  $('#dLists').innerHTML = `<section class="dsec"><h2>${sec.t}<small>${sub}</small></h2>${list.length ? `<div class="dgrid ${list.every(i => i.type === 'game') ? 'games' : ''}">${list.map((it, i) => dcard(it, i + 1)).join('')}</div>` : `<p class="dmsg">${empty}</p>`}</section>`;
 }
 function openDiscover() {
   if (!dData) dData = { L: {}, errs: {}, pending: new Set() };
