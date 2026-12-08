@@ -100,13 +100,14 @@ const esc = s => s.replace(/[\\"^$.*+?()[\]{}|]/g, '\\$&');
 export async function osmTrack(name, start, km) {
   const core = coreName(name); if (core.length < 2) return null;
   const r = Math.round(Math.min(15000, 1500 + (km || 3) * 700));
-  const q = `[out:json][timeout:20];(relation["route"~"hiking|foot|walking"]["name"~"${esc(core)}"](around:${r},${start.lat},${start.lng});way["highway"~"path|footway|track|pedestrian|steps|bridleway|cycleway"]["name"~"${esc(core)}"](around:${r},${start.lat},${start.lng}););out geom;`;
+  const q = `[out:json][timeout:8];(relation["route"~"hiking|foot|walking"]["name"~"${esc(core)}"](around:${r},${start.lat},${start.lng});way["highway"~"path|footway|track|pedestrian|steps|bridleway|cycleway"]["name"~"${esc(core)}"](around:${r},${start.lat},${start.lng}););out geom;`;
   let data = null;
-  for (const url of OVERPASS) {
+  for (const url of OVERPASS) { // 서버마다 7초까지만 기다림
+    const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 7000);
     try {
-      const res = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+      const res = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ac.signal });
       if (res.ok) { data = await res.json(); break; }
-    } catch (e) { }
+    } catch (e) { } finally { clearTimeout(tm); }
   }
   if (!data?.elements?.length) return null;
   // 관계가 있으면 관계의 길들, 없으면 이름 붙은 길들

@@ -138,7 +138,7 @@ async function searchTrails(q, cat) {
   return T.map(t => {
     const name = tnorm(t.n), all = name + tnorm(t.g) + tnorm(t.rg) + tnorm(t.st) + tnorm(t.d);
     if (!words.every(w => all.includes(w))) return null;
-    const sc = (name.startsWith(nq) ? 0 : name.includes(nq) ? 1 : 2) + (cat && t.k !== cat ? 0.5 : 0) + (t.s === 'np' ? 0 : 0.2);
+    const sc = (name.startsWith(nq) ? 0 : name.includes(nq) ? 1 : 2) + (cat && t.k !== cat ? 0.5 : 0) + (t.s === 'np' ? 0 : 0.2) - (t.gpx ? 0.3 : 0);
     return { t, sc };
   }).filter(Boolean).sort((a, b) => a.sc - b.sc || (a.t.km || 99) - (b.t.km || 99)).slice(0, 10)
     .map(({ t }) => ({ name: t.n, label: t.n, sub: [trailLine(t), t.rg || t.g, SRC[t.s]].filter(Boolean).join(' · '), cat: t.k, trail: t }));
@@ -614,13 +614,13 @@ function getWalk(a, b, v = []) {
   wkFlight.set(k, pr); return pr;
 }
 // 코스 선(트랙): 직접 올린 GPX → 두루누비 GPX → 오픈스트리트맵 → 없음 (받은 건 기기에 기억)
-let trkCache = (() => { try { return JSON.parse(localStorage.getItem('jjam-track2') || '{}'); } catch (e) { return {}; } })();
-const trkMem = new Map(), trkFlight = new Map();
+let trkCache = (() => { try { return JSON.parse(localStorage.getItem('jjam-track3') || '{}'); } catch (e) { return {}; } })();
+const trkMem = new Map(), trkFlight = new Map(), trkErr = new Map();
 function saveTrk(k, v) {
   trkCache[k] = { t: Date.now(), v };
   const ks = Object.keys(trkCache).sort((x, y) => trkCache[x].t - trkCache[y].t);
   while (ks.length > 25) delete trkCache[ks.shift()];
-  for (let i = 0; i < 5; i++) { try { localStorage.setItem('jjam-track2', JSON.stringify(trkCache)); break; } catch (e) { const o = Object.keys(trkCache)[0]; if (!o) break; delete trkCache[o]; } }
+  for (let i = 0; i < 5; i++) { try { localStorage.setItem('jjam-track3', JSON.stringify(trkCache)); break; } catch (e) { const o = Object.keys(trkCache)[0]; if (!o) break; delete trkCache[o]; } }
 }
 const trkKey = x => x.pid && places.get(x.pid)?.track && places.get(x.pid).track.src !== 'auto' ? 'up:' + x.pid : x.trail?.id ? 'tr:' + x.trail.id : null;
 // 지금 바로 알 수 있는 트랙 (없으면 null, 모르면 undefined)
@@ -638,15 +638,20 @@ function getTrack(x) {
   const k = trkKey(x); if (trkFlight.has(k)) return trkFlight.get(k);
   const t = x.trail;
   const pr = (async () => {
-    let tr = null;
+    let tr = null, failed = '';
+    trkErr.delete(k);
+    if (!t.gpx && t.id) { const T = await loadTrails().catch(() => []); const d = T.find(y => y.id === t.id); if (d?.gpx) t.gpx = d.gpx; } // 예전에 담은 항목도 새 데이터의 GPX 사용
     if (t.gpx) {
-      const { data } = await sb.functions.invoke(`${BUZZ_FN}?gpx=${encodeURIComponent(t.gpx)}`, { method: 'GET' }).catch(() => ({}));
+      const { data, error } = await sb.functions.invoke(`${BUZZ_FN}?gpx=${encodeURIComponent(t.gpx)}`, { method: 'GET' }).catch(e => ({ error: e }));
       if (data?.points?.length > 1) tr = { points: data.points, src: 'gpx' };
+      else failed = data?.error || (error ? '서버 함수 응답 없음' : '') || (data && !data.points ? 'buzz 함수에 GPX 기능이 없어요 — 함수를 업데이트해 주세요' : '');
     }
     if (!tr && x.lat) { const o = await osmTrack(x.title || t.g || x.name, x, t.km).catch(() => null); if (o) tr = { points: simplify(o.points, 4), branches: (o.branches || []).slice(0, 12).map(g => simplify(g, 6, 200)), name: o.name, src: 'osm' }; }
     // 너무 먼 데서 시작하면(이름만 같은 다른 길) 버림
-    if (tr && x.lat && Math.min(hav(tr.points[0], [x.lng, x.lat]), hav(tr.points.at(-1), [x.lng, x.lat])) > 3000) tr = null;
-    saveTrk(k, tr); trkFlight.delete(k);
+    if (tr?.src === 'osm' && x.lat && Math.min(hav(tr.points[0], [x.lng, x.lat]), hav(tr.points.at(-1), [x.lng, x.lat])) > 3000) tr = null;
+    if (!tr && failed) trkErr.set(k, failed); // 받기 실패는 기억하지 않음 (다음에 다시 시도)
+    else saveTrk(k, tr);
+    trkFlight.delete(k);
     const v = withStats(tr); trkMem.set(k, v); return v;
   })();
   trkFlight.set(k, pr); return pr;
@@ -696,7 +701,8 @@ function etReturnPrompt() {
   w.shown = Date.now(); try { localStorage.setItem(GPXWAIT, JSON.stringify(w)); } catch (e) { }
   const it = places.get(w.id), name = it?.title || (edit && edit.id === w.id ? $('#oTitle').value : '');
   if (!it && !(edit && edit.id === w.id)) return;
-  toast(`에브리트레일에서 GPX를 받았으면 ‘${name || '이 코스'}’에 넣을까요?`, '파일 고르기', () => $('#etFile').click(), 15000);
+  $('#etMsg').textContent = `에브리트레일에서 받은 GPX를 ‘${name || '이 코스'}’에 넣을까요?`;
+  const bar = $('#etBar'); bar.hidden = false; clearTimeout(bar._t); bar._t = setTimeout(() => { bar.hidden = true; }, 30000);
 }
 function gpxToTrack(text, fallback) {
   const g = parseGpx(text), pts = simplify(g.points, 5, 1500);
@@ -738,10 +744,18 @@ let tmap = null, tmapObjs = [], tWatch = null, tCur = null;
 async function openTrailMap(x) {
   tCur = x; const dlg = $('#tDlg');
   $('#tTitle').textContent = x.title || x.name;
-  $('#tInfo').textContent = '코스 선 찾는 중…'; $('#tElev').innerHTML = ''; $('#tHere').textContent = ''; $('#tNav').hidden = true;
+  $('#tElev').innerHTML = ''; $('#tHere').textContent = ''; $('#tNav').hidden = $('#tGpx').hidden = $('#tEt').hidden = $('#tEtOpen').hidden = true;
   dlg.classList.add('on');
-  const tr = await getTrack(x).catch(() => null);
+  const known = trackNow(x);
+  if (known === undefined) { // 먼저 출발점만 보여 주고 선을 찾음
+    $('#tInfo').textContent = '코스 선 찾는 중…';
+    drawTrailMap(x, null, true).catch(() => { });
+  }
+  const tr = known !== undefined ? known : await getTrack(x).catch(() => null);
   if (tCur !== x) return;
+  await drawTrailMap(x, tr, false);
+}
+async function drawTrailMap(x, tr, pending) {
   let k; try { k = await kakao(); } catch (e) { $('#tInfo').textContent = e.message; return; }
   const M = k.maps, box = $('#tMap');
   if (!tmap || !box.firstChild) { box.innerHTML = ''; tmap = new M.Map(box, { center: new M.LatLng(x.lat, x.lng), level: 5 }); }
@@ -757,14 +771,18 @@ async function openTrailMap(x) {
     const st = tr.st;
     $('#tInfo').textContent = [`${(st.dist / 1000).toFixed(1)}km`, x.trail?.m ? '약 ' + dur(x.trail.m) : '', st.hasE ? `오르막 +${st.up}m · 최고 ${st.maxE}m` : '', '선: ' + (TRSRC[tr.src] || tr.src)].filter(Boolean).join(' · ');
     $('#tElev').innerHTML = elevSvg(tr.points, st, 320, 64);
+  } else if (pending) {
+    pin([x.lng, x.lat], '출발', 'start');
   } else {
-    // 선이 없으면 도착지 이름을 찾아 출발→도착을 점선으로
+    // 선이 없으면 도착지 주소·이름을 찾아 출발→도착을 점선으로
     const end = x.end !== undefined ? x.end : await trailEndOf(x).catch(() => null);
     if (tCur !== x) return;
     pin([x.lng, x.lat], '출발', 'start');
     if (end?.lat) { pin([end.lng, end.lat], '도착', 'end'); tmapObjs.push(new M.Polyline({ map: tmap, path: [new M.LatLng(x.lat, x.lng), new M.LatLng(end.lat, end.lng)], strokeWeight: 4, strokeColor: '#0f6e56', strokeOpacity: .7, strokeStyle: 'shortdash' })); x.end = end; }
-    $('#tInfo').textContent = '이 코스는 선 데이터가 없어요. 출발·도착만 보여요. 코스 GPX를 올리면 선으로 그려 줘요.';
+    const why = trkErr.get(trkKey(x));
+    $('#tInfo').textContent = why ? `코스 선을 못 받았어요 (${why}). 잠시 뒤 다시 열어 보거나 GPX를 올려 주세요.` : '이 코스는 선 데이터가 없어요. 출발·도착만 보여요. 코스 GPX를 올리면 선으로 그려 줘요.';
   }
+  if (pending) { tmap.relayout(); tmap.setBounds(bounds, 30, 30, 30, 30); return; }
   tmap.relayout(); tmap.setBounds(bounds, 30, 30, 30, 30);
   const nav = navFor(x, tr); $('#tNav').hidden = !nav; if (nav) $('#tNav').href = nav;
   $('#tGpx').hidden = !tr;
@@ -990,6 +1008,9 @@ function bind() {
   $('#tDlg').addEventListener('click', e => { if (e.target.id === 'tDlg') closeTrailMap(); });
   $('#tMe').addEventListener('click', toggleMe);
   $('#tGpx').addEventListener('click', downloadGpx);
+  $('#etPick').addEventListener('click', () => { $('#etBar').hidden = true; $('#etFile').click(); });
+  $('#etLater').addEventListener('click', () => { $('#etBar').hidden = true; });
+  $('#etNo').addEventListener('click', () => { $('#etBar').hidden = true; localStorage.removeItem(GPXWAIT); });
   $('#etFile').addEventListener('change', async e => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
     if (f.size > 8e6) return toast('파일이 너무 커요 (8MB까지)');

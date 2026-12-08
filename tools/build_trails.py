@@ -56,6 +56,11 @@ for x in json.load(open(dn_json))['response']['body']['items']['item']:
       'km':km(x['crsDstnc']), 'm':int(x['crsTotlRqrmHour']) if (x.get('crsTotlRqrmHour') or '').isdigit() else None, 'lv':LV.get(x['crsLevel']),
       'cy':'순환' if x.get('crsCycle') == '순환형' else '편도', 'st':st, 'sa':sa, 'en':me.group(1).strip() if me else '',
       'rg':reg(sa) if sa else x.get('sigun',''), 'gpx':(x.get('gpxpath') or '').replace('https://www.durunubi.kr/editImgUp.do?filePath=', '')})
+# 같은 길이 지자체 데이터(walk)에도 있으면 두루누비 GPX를 같이 붙임 (예: 해파랑길 4코스)
+nk = lambda n: re.sub(r'[\s()·\-]|코스$', '', n or '')
+dn_gpx = {nk(t['n']): t['gpx'] for t in T if t['s'] == 'dn' and t.get('gpx')}
+for t in T:
+    if t['s'] == 'walk' and not t.get('gpx') and nk(t['n']) in dn_gpx: t['gpx'] = dn_gpx[nk(t['n'])]
 for i, t in enumerate(T):
     t['id'] = f"{t['s']}{i}"
     for k in list(t):
