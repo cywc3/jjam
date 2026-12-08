@@ -1021,13 +1021,19 @@ async function loadKino(ch, ottKey) {
     out.push(it);
   }));
   out.sort((a, b) => a.order - b.order);
-  const kt = await kinoTitleWhere(d.items.map(x => x.kinoId));
   const byTitle = new Map(d.items.map(x => [norm(x.title), x.kinoId]));
+  // 키노라이츠 작품 페이지의 '보러가기'(가장 정확)는 저장된 것만 먼저 쓰고, 나머지는 목록을 띄운 뒤 채움
+  const kt = kinoTitleCached(d.items.map(x => x.kinoId));
   const [, seen] = await Promise.all([withWhere(out.filter(i => i.src === 'tmdb' && !kt[byTitle.get(norm(i.title))])), kinoWhere()]);
+  const applyKt = (i, k) => { i.where = [...k.k]; if (!i.where.length && k.rent) i.where = ['rent']; i.kinoId = byTitle.get(norm(i.title)); kinoAvail.set(norm(i.title), i.where); };
+  const missing = d.items.map(x => x.kinoId).filter(id => !kt[id]);
+  if (missing.length) kinoTitleWhere(missing).then(more => {
+    let n = 0; for (const i of out) { const k = more[byTitle.get(norm(i.title))]; if (k) { applyKt(i, k); n++; } }
+    if (n) { const key = Object.keys(dData?.L || {}).find(x => dData.L[x] === out); if (key) try { localStorage.setItem(SEC_LS + key, JSON.stringify({ t: Date.now(), v: out })); } catch (e) { } renderDiscover(); }
+  });
   for (const i of out) {
-    // 키노라이츠 작품 페이지의 '보러가기'가 있으면 그게 가장 정확 (TMDB는 한국 OTT 정보가 늦음)
     const k = kt[byTitle.get(norm(i.title))];
-    if (k) { i.where = [...k.k]; if (!i.where.length && k.rent) i.where = ['rent']; i.kinoId = byTitle.get(norm(i.title)); kinoAvail.set(norm(i.title), i.where); }
+    if (k) { applyKt(i, k); if (ottKey && !i.where.includes(ottKey)) i.where.unshift(ottKey); continue; }
     // TMDB(저스트워치)에 아직 없는 신작은 키노라이츠 OTT별 순위에 올라 있는지로 보충
     const extra = seen.get(norm(i.title)) || [];
     if (ottKey) extra.unshift(ottKey);
@@ -1039,6 +1045,10 @@ async function loadKino(ch, ottKey) {
 // 키노라이츠 작품별 볼 수 있는 곳 (브라우저에 하루 저장, 함수가 아직 옛 버전이면 조용히 건너뜀)
 const kinoAvail = new Map(); // 제목 → 볼 수 있는 곳 (다른 목록 카드에도 보충)
 let ktOff = false;
+function kinoTitleCached(ids) {
+  let c = {}; try { c = JSON.parse(localStorage.getItem('jjam-kt') || '{}'); } catch (e) { }
+  const out = {}; for (const id of ids) { const h = c[id]; if (h && Date.now() - h.t < 864e5) out[id] = h; } return out;
+}
 async function kinoTitleWhere(ids) {
   if (ktOff) return {};
   let c = {}; try { c = JSON.parse(localStorage.getItem('jjam-kt') || '{}'); } catch (e) { }
@@ -1146,7 +1156,7 @@ function renderSubs() {
 let kinoWarm = null;
 function warmKino() {
   if (kinoWarm) return; const keys = ['kino:kino:', 'kino:boxoffice:', ...Object.entries(KINO_SLUG).map(([k, slug]) => `kino:${slug}:${k}`)];
-  kinoWarm = Promise.all(keys.map(k => loadSec(k).catch(() => []))).then(() => renderDiscover());
+  kinoWarm = new Promise(r => setTimeout(r, 2500)).then(() => Promise.all(keys.map(k => loadSec(k).catch(() => [])))).then(() => renderDiscover());
 }
 function applyKino(it) {
   if (it.type === 'game' || it.src === 'kino' || it.kinoId) return;
@@ -1173,7 +1183,7 @@ function loadSec(k) {
   // 6시간 안에 받아 둔 목록이 브라우저에 있으면 바로 보여 줌
   if (!secP[k]) try {
     const c = JSON.parse(localStorage.getItem(SEC_LS + k) || 'null');
-    if (c && Date.now() - c.t < 6 * 36e5 && c.v?.length) { dData.L[k] = c.v; dData.errs[k] = ''; for (const it of c.v) if (it.src === 'kino' || it.kinoId) kinoAvail.set(norm(it.title), it.where); secP[k] = { t: c.t, p: Promise.resolve(c.v) }; return secP[k].p; }
+    if (c && Date.now() - c.t < 6 * 36e5 && c.v?.length) { dData.L[k] = c.v; dData.errs[k] = ''; for (const it of c.v) if (it.src === 'kino' || it.kinoId) kinoAvail.set(norm(it.title), it.where); secP[k] = { t: c.t, p: Promise.resolve(c.v) }; if (k === dSec) setTimeout(renderDiscover, 0); return secP[k].p; }
   } catch (e) { }
   dData.pending.add(k);
   const om = k.match(/^ott:(\w+):(new|all)$/), km = k.match(/^kino:(\w+):(\w*)$/);
@@ -1194,7 +1204,7 @@ function renderDiscover() {
   renderSubs(); renderTabs();
   if (!groupOf(dSec)) { dSec = groups()[0].items[0].k; loadSec(dSec).catch(() => { }); }
   const sec = secInfo(dSec);
-  if (!dData || dData.pending.has(sec.k) && !dData.L[sec.k]) { $('#dLists').innerHTML = `<section class="dsec"><h2>${sec.t}<small>불러오는 중…</small></h2></section>`; return; }
+  if (!dData || !dData.L[sec.k] && !dData.errs[sec.k]) { $('#dLists').innerHTML = `<section class="dsec"><h2>${sec.t}<small>불러오는 중…</small></h2></section>`; return; }
   let list = dData.L[sec.k] || [];
   if (list.some(i => i.type !== 'game')) { list.forEach(applyKino); if (!sec.k.startsWith('kino:') && sec.k !== 'taste') warmKino(); }
   if (dOnlyMine) list = list.filter(avail);
