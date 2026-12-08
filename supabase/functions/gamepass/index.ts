@@ -5,6 +5,7 @@
 //   ?src=play&pkgs=a,b  : 플레이스토어 앱 이름·아이콘·카테고리 (한 번에 60개까지)
 //   ?src=appsearch&q=   : 앱스토어 검색(아이콘·장르) — 모바일 게임 표지 찾기
 //   ?src=kino&ch=<채널>  : 키노라이츠 랭킹 상위 30 (kino=전체, boxoffice, netflix, tving, coupangplay, wavve, disneyplus, watcha)
+//   ?src=kinotitle&ids=1,2 : 키노라이츠 작품 페이지의 '보러가기'로 한국에서 볼 수 있는 곳 (작품당 12시간 캐시, 한 번에 40개)
 // 저장은 하지 않고, 따뜻한 인스턴스에서만 잠깐 메모리 캐시.
 
 const cors = {
@@ -167,6 +168,24 @@ const steam = () => cached('st', 6 * 3600e3, async () => {
   return { mostPlayed, topSellers, newReleases };
 });
 
+// 작품 페이지(robots 허용)의 '보러가기' 링크 주소로 서비스 판별. 모르는 곳(시리즈온·구글플레이 등)은 대여·구매로
+const KT_HOST: [RegExp, string][] = [[/netflix\.com/, 'netflix'], [/tving\.com/, 'tving'], [/coupangplay\.com/, 'coupang'], [/wavve\.com/, 'wavve'], [/disneyplus\.com/, 'disney'], [/watcha\.com/, 'watcha'], [/tv\.apple\.com/, 'apple'], [/primevideo\.com|amazon\.com/, 'prime'], [/cgv\.co\.kr|lottecinema\.co\.kr|megabox\.co\.kr/, 'theater']];
+const kinoTitle = (id: string) => cached('kt:' + id, 12 * 3600e3, async () => {
+  const r = await fetch(`https://kinolights.com/title/${id}`, { headers: { 'User-Agent': 'Mozilla/5.0 (personal watchlist; jjam)', 'Accept-Language': 'ko-KR' } });
+  if (!r.ok) throw new Error('kinolights ' + r.status);
+  const h = await r.text(), k = new Set<string>(); let rent = false;
+  for (const m of h.matchAll(/click\.kinolights\.com\/redirect\?url=([^&"\\]+)/g)) {
+    let u = ''; try { u = decodeURIComponent(m[1]); } catch { continue; }
+    const hit = KT_HOST.find(([re]) => re.test(u)); if (hit) k.add(hit[1]); else rent = true;
+  }
+  return { k: [...k], rent };
+});
+async function kinoTitles(ids: string[]) {
+  const list = [...new Set(ids.filter(x => /^\d+$/.test(x)))].slice(0, 40), out: Record<string, unknown> = {};
+  for (let i = 0; i < list.length; i += 6) await Promise.all(list.slice(i, i + 6).map(async id => { try { out[id] = await kinoTitle(id); } catch { /* 건너뜀 */ } }));
+  return out;
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   const u = new URL(req.url), src = u.searchParams.get('src') || 'gamepass';
@@ -176,6 +195,7 @@ Deno.serve(async (req) => {
     if (src === 'play') return json(await play((u.searchParams.get('pkgs') || '').split(',')), 200, 86400);
     if (src === 'appsearch') return json(await appSearch(u.searchParams.get('q') || ''), 200, 86400);
     if (src === 'kino') return json(await kino(u.searchParams.get('ch') || 'kino'));
+    if (src === 'kinotitle') return json(await kinoTitles((u.searchParams.get('ids') || '').split(',')), 200, 43200);
     return json(await gamepass());
   } catch (e) {
     return json({ error: String(e) }, 502, 0);

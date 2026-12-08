@@ -980,7 +980,19 @@ async function loadOtt(key, mode = 'new') {
 const KINO_SLUG = { netflix: 'netflix', disney: 'disneyplus', coupang: 'coupangplay', tving: 'tving', wavve: 'wavve', watcha: 'watcha' };
 // 키노라이츠는 드라마/영화 구분을 주지 않아서, TMDB에서 둘 다 찾아보고 종류까지 알아냄.
 // "굿파트너 2", "○○ 시즌2"처럼 시즌 번호가 붙은 제목은 번호를 뗀 제목으로도 찾음.
+// 키노라이츠 제목 → TMDB 작품: 브라우저에 저장해 두고 다시 찾지 않음 (찾은 건 7일, 못 찾은 건 1일)
+const mkCache = (() => { try { return JSON.parse(localStorage.getItem('jjam-mk') || '{}'); } catch (e) { return {}; } })();
+let mkSave = 0;
+function mkPut(k, x) {
+  mkCache[k] = { t: Date.now(), x: x && { id: x.id, media_type: x.media_type, title: x.title, name: x.name, release_date: x.release_date, first_air_date: x.first_air_date, poster_path: x.poster_path, overview: (x.overview || '').slice(0, 300), genre_ids: x.genre_ids, original_language: x.original_language } };
+  clearTimeout(mkSave); mkSave = setTimeout(() => { try { const keep = Object.entries(mkCache).filter(([, v]) => Date.now() - v.t < 7 * 864e5).slice(-1500); localStorage.setItem('jjam-mk', JSON.stringify(Object.fromEntries(keep))); } catch (e) { } }, 500);
+}
 async function matchKo(title) {
+  const ck = norm(title), hit = mkCache[ck];
+  if (hit && Date.now() - hit.t < (hit.x ? 7 : 1) * 864e5) return hit.x;
+  const m = await matchKo0(title); mkPut(ck, m); return m;
+}
+async function matchKo0(title) {
   const variants = [title];
   const stripped = title.replace(/\s*(?:시즌\s*\d+|season\s*\d+|\d+기|:?\s*파트\s*\d+|part\s*\d+|\d+)\s*$/i, '').trim();
   if (stripped && stripped !== title) variants.push(stripped);
@@ -1009,14 +1021,37 @@ async function loadKino(ch, ottKey) {
     out.push(it);
   }));
   out.sort((a, b) => a.order - b.order);
-  const [, seen] = await Promise.all([withWhere(out.filter(i => i.src === 'tmdb')), kinoWhere()]);
+  const kt = await kinoTitleWhere(d.items.map(x => x.kinoId));
+  const byTitle = new Map(d.items.map(x => [norm(x.title), x.kinoId]));
+  const [, seen] = await Promise.all([withWhere(out.filter(i => i.src === 'tmdb' && !kt[byTitle.get(norm(i.title))])), kinoWhere()]);
   for (const i of out) {
+    // 키노라이츠 작품 페이지의 '보러가기'가 있으면 그게 가장 정확 (TMDB는 한국 OTT 정보가 늦음)
+    const k = kt[byTitle.get(norm(i.title))];
+    if (k) { i.where = [...k.k]; if (!i.where.length && k.rent) i.where = ['rent']; i.kinoId = byTitle.get(norm(i.title)); kinoAvail.set(norm(i.title), i.where); }
     // TMDB(저스트워치)에 아직 없는 신작은 키노라이츠 OTT별 순위에 올라 있는지로 보충
     const extra = seen.get(norm(i.title)) || [];
     if (ottKey) extra.unshift(ottKey);
     for (const k of extra) if (!i.where.includes(k)) i.where.push(k);
     i.where = i.where.filter(k => k !== 'rent' || i.where.length === 1);
   }
+  return out;
+}
+// 키노라이츠 작품별 볼 수 있는 곳 (브라우저에 하루 저장, 함수가 아직 옛 버전이면 조용히 건너뜀)
+const kinoAvail = new Map(); // 제목 → 볼 수 있는 곳 (다른 목록 카드에도 보충)
+let ktOff = false;
+async function kinoTitleWhere(ids) {
+  if (ktOff) return {};
+  let c = {}; try { c = JSON.parse(localStorage.getItem('jjam-kt') || '{}'); } catch (e) { }
+  const out = {}, need = [];
+  for (const id of ids) { const h = c[id]; if (h && Date.now() - h.t < 864e5) out[id] = h; else need.push(id); }
+  for (let i = 0; i < need.length; i += 40) {
+    try {
+      const r = await fnCallRaw('kinotitle&ids=' + need.slice(i, i + 40).join(','));
+      if (!r || r.error || r.pc || r.console) { ktOff = true; break; } // 함수가 옛 버전(kinotitle 없음)
+      for (const [id, v] of Object.entries(r)) { out[id] = c[id] = { t: Date.now(), k: v.k || [], rent: !!v.rent }; }
+    } catch (e) { break; }
+  }
+  try { localStorage.setItem('jjam-kt', JSON.stringify(Object.fromEntries(Object.entries(c).filter(([, v]) => Date.now() - v.t < 864e5)))); } catch (e) { }
   return out;
 }
 // 키노라이츠 OTT별·박스오피스 순위를 모아 "제목 → 볼 수 있는 곳" 지도 만들기 (6시간 캐시)
@@ -1107,26 +1142,44 @@ function renderSubs() {
   $('#subsNote').hidden = !miss.length;
   if (miss.length) $('#subsNote').innerHTML = `${miss.map(o => esc(o.name)).join(', ')}: TMDB 한국 데이터에서 찾지 못해서 "어디서 볼 수 있나"에 표시되지 않아요. <details><summary>TMDB가 아는 한국 서비스 ${provNames.length}개 보기</summary>${provNames.map(esc).join(', ')}</details>`;
 }
+// TMDB 목록(한국 드라마·영화, OTT 최신작 등)을 볼 때 키노라이츠 순위들을 뒤에서 불러와 '볼 수 있는 곳'을 보충
+let kinoWarm = null;
+function warmKino() {
+  if (kinoWarm) return; const keys = ['kino:kino:', 'kino:boxoffice:', ...Object.entries(KINO_SLUG).map(([k, slug]) => `kino:${slug}:${k}`)];
+  kinoWarm = Promise.all(keys.map(k => loadSec(k).catch(() => []))).then(() => renderDiscover());
+}
+function applyKino(it) {
+  if (it.type === 'game' || it.src === 'kino' || it.kinoId) return;
+  const k = kinoAvail.get(norm(it.title)); if (!k) return;
+  it.where = [...new Set([...it.where.filter(x => x !== 'rent'), ...k])]; if (!it.where.length && k.includes('rent')) it.where = ['rent'];
+}
 function dcard(it, n) {
+  applyKino(it);
   const on = avail(it), had = inMine(it.title), hadIn = had && [...items.values()].find(i => norm(i.title) === norm(it.title)), seen = it.type !== 'game' && seenOf(it.title);
   const where = it.type === 'game' && !gp ? '' : `<div class="where">${it.where.length ? it.where.map(k => k === 'rent' ? '<span>대여·구매만</span>' : k === 'theater' ? '<span class="on" style="--c:#7a5af8">극장 상영 중</span>' : !OTTK[k] ? '' : `<span class="${subs().includes(k) ? 'on' : ''}" style="--c:${OTTK[k].c}">${OTTK[k].name}</span>`).join('') : (it.type === 'game' ? '<span>게임패스 없음</span>' : '<span>국내 스트리밍 없음</span>')}</div>`;
   return `<div class="dcard ${on ? '' : 'off'} ${seen?.exact ? 'seen' : ''} ${it.type === 'game' && !it.poster ? 'wide' : ''}">
     <div class="dimg" style="${safeUrl(it.img) ? `background-image:url('${safeUrl(it.img)}')` : ''}"><span class="drank">${esc(it.rank || n)}</span>${seen ? `<span class="dseen">${seen.exact ? '봤음' : seen.part ? '일부 시즌 봤음' : '이전 시즌 봤음'}${seen.r ? ' ★' + seen.r : ''}</span>` : ''}
       ${had ? `<button type="button" class="dadd" disabled>${hadIn?.list === 'together' ? '같이 봄 ✓' : '내 목록 ✓'}</button>` : `<span class="dadd2"><button type="button" class="dadd" data-dadd="${esc(it.src + ':' + it.type + ':' + it.id)}" data-dlist="mine">+ 내 목록</button>${it.type !== 'game' ? `<button type="button" class="dadd tog" data-dadd="${esc(it.src + ':' + it.type + ':' + it.id)}" data-dlist="together">+ 같이</button>` : ''}</span>`}</div>
-    <div class="dtitle">${esc(it.title)}</div>
+    <div class="dtitle">${esc(it.title)}<a class="dgo" href="https://www.google.com/search?q=${encodeURIComponent(it.title + ' ' + (it.year || '') + (it.type === 'game' ? ' 게임' : it.type === 'movie' ? ' 영화' : ' 드라마'))}" target="_blank" rel="noopener" title="구글에서 찾아보기" aria-label="구글에서 찾아보기">G</a></div>
     <div class="dsub">${[it.year, it.kindUnknown ? '' : { tv: '시리즈', movie: '영화', game: '게임' }[it.type]].filter(Boolean).join(' · ')}</div>
     ${where}${it.overview ? `<div class="dover">${esc(it.overview)}</div>` : ''}
   </div>`;
 }
 let dSec = (() => { try { return localStorage.getItem('jjam-dsec') || 'nf'; } catch (e) { return 'nf'; } })();
 const secP = {}; // 섹션별 불러오기 (한 번만, 6시간 유지)
+const SEC_LS = 'jjam-sec:';
 function loadSec(k) {
   if (secP[k] && Date.now() - secP[k].t < 6 * 36e5) return secP[k].p;
+  // 6시간 안에 받아 둔 목록이 브라우저에 있으면 바로 보여 줌
+  if (!secP[k]) try {
+    const c = JSON.parse(localStorage.getItem(SEC_LS + k) || 'null');
+    if (c && Date.now() - c.t < 6 * 36e5 && c.v?.length) { dData.L[k] = c.v; dData.errs[k] = ''; for (const it of c.v) if (it.src === 'kino' || it.kinoId) kinoAvail.set(norm(it.title), it.where); secP[k] = { t: c.t, p: Promise.resolve(c.v) }; return secP[k].p; }
+  } catch (e) { }
   dData.pending.add(k);
   const om = k.match(/^ott:(\w+):(new|all)$/), km = k.match(/^kino:(\w+):(\w*)$/);
   const fn = LOADERS[k] || (om ? () => loadOtt(om[1], om[2]) : km ? () => loadKino(km[1], km[2] || null) : null);
   if (!fn) return Promise.reject(new Error('unknown'));
-  const p = fn().then(v => { dData.L[k] = v; dData.errs[k] = ''; return v; })
+  const p = fn().then(v => { dData.L[k] = v; dData.errs[k] = ''; try { localStorage.setItem(SEC_LS + k, JSON.stringify({ t: Date.now(), v })); } catch (e) { } return v; })
     .catch(e => { dData.L[k] = []; dData.errs[k] = e.message; delete secP[k]; throw e; })
     .finally(() => { dData.pending.delete(k); markGP(); if (k === dSec || k === 'gp') renderDiscover(); });
   secP[k] = { t: Date.now(), p }; return p;
@@ -1143,6 +1196,7 @@ function renderDiscover() {
   const sec = secInfo(dSec);
   if (!dData || dData.pending.has(sec.k) && !dData.L[sec.k]) { $('#dLists').innerHTML = `<section class="dsec"><h2>${sec.t}<small>불러오는 중…</small></h2></section>`; return; }
   let list = dData.L[sec.k] || [];
+  if (list.some(i => i.type !== 'game')) { list.forEach(applyKino); if (!sec.k.startsWith('kino:') && sec.k !== 'taste') warmKino(); }
   if (dOnlyMine) list = list.filter(avail);
   if (dHideSeen) list = list.filter(i => !(i.type !== 'game' && seenOf(i.title)?.exact));
   const sub = sec.k === 'nf' && dData.nfWeek ? `${sec.s} · ${dData.nfWeek} 주` : sec.s;

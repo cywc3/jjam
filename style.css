@@ -366,3 +366,4 @@ body.outmode .tabs,body.outmode #addForm{display:none}
 .tchip{flex:none;min-height:34px;padding:0 12px;border-radius:999px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);font-size:14px;font-weight:500;cursor:pointer;white-space:nowrap}
 .tchip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .cthemes small{flex:none;color:var(--mute);font-size:12px;margin-left:2px}
+.dgo{display:inline-grid;place-items:center;width:20px;height:20px;margin-left:6px;border-radius:50%;border:1px solid var(--line);font:700 11px/1 system-ui;color:#4285f4;text-decoration:none;vertical-align:2px}
