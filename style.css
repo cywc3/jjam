@@ -337,3 +337,4 @@ body.outmode .tabs,body.outmode #addForm{display:none}
 .cpin{min-width:30px;height:30px;padding:0 8px;border-radius:999px;border:3px solid #fff;background:var(--c);color:#fff;font:700 14px/24px "Noto Sans KR",sans-serif;box-shadow:0 2px 6px rgba(0,0,0,.35);cursor:pointer;white-space:nowrap}
 .cpin.sub{min-width:0;height:24px;font-size:11px;line-height:18px;padding:0 6px;opacity:.9}
 @media(max-width:600px){.cmap{height:220px}}
+.leglink{margin-left:8px;font-weight:700;color:#062a1c;text-decoration:underline;text-underline-offset:3px;white-space:nowrap}

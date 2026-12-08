@@ -572,6 +572,28 @@ async function buildCourse() {
   } catch (e) { $('#cOut').innerHTML = `<p class="cmsg">${esc(e.message)}</p>`; }
   finally { cBusy = false; $('#cGo').disabled = false; }
 }
+// 도보 경로 (buzz 함수 ?route=) — 3km 이하 구간만, 기기에 30일 기억
+const WALK_MAX = 3000;
+let wkCache = (() => { try { return JSON.parse(localStorage.getItem('jjam-walk') || '{}'); } catch (e) { return {}; } })();
+const wkKey = (a, b) => [a.lng, a.lat, b.lng, b.lat].map(n => (+n).toFixed(5)).join(',');
+const wkGet = (a, b) => { const c = wkCache[wkKey(a, b)]; return c && Date.now() - c.t < 30 * 864e5 ? c.v : null; };
+const wkFlight = new Map();
+function getWalk(a, b) {
+  const k = wkKey(a, b), c = wkGet(a, b); if (c) return Promise.resolve(c);
+  if (wkFlight.has(k)) return wkFlight.get(k);
+  const pr = sb.functions.invoke(`${BUZZ_FN}?route=${a.lng},${a.lat};${b.lng},${b.lat}`, { method: 'GET' }).then(({ data, error }) => {
+    wkFlight.delete(k);
+    if (error || !data || data.error || !data.points?.length) return null;
+    wkCache[k] = { t: Date.now(), v: data };
+    const ks = Object.keys(wkCache); if (ks.length > 300) for (const x of ks.slice(0, 80)) delete wkCache[x];
+    try { localStorage.setItem('jjam-walk', JSON.stringify(wkCache)); } catch (e) { }
+    return data;
+  }).catch(() => { wkFlight.delete(k); return null; });
+  wkFlight.set(k, pr); return pr;
+}
+// 카카오맵 도보 길찾기 링크 (앱이 있으면 앱으로)
+const walkLink = (a, b) => `https://map.kakao.com/link/by/walk/${encodeURIComponent(a.name || '출발')},${a.lat},${a.lng}/${encodeURIComponent(b.title || b.name || '도착')},${b.lat},${b.lng}`;
+
 // 코스 지도: 번호 핀 + 순서대로 잇는 점선 (직선이라 '대략적인' 경로), 편도 길은 출발→도착을 한 번 더 이음
 let cmap = null, cmapObjs = [], cmapSig = '';
 async function drawMap() {
@@ -590,8 +612,11 @@ async function drawMap() {
   if (!cmap || !box.firstChild) { box.innerHTML = ''; cmap = new M.Map(box, { center: LL(pts[0]), level: 5 }); cmap.setZoomable(true); }
   for (const o of cmapObjs) o.setMap(null); cmapObjs = [];
   const bounds = new M.LatLngBounds();
-  // 이동 선
-  cmapObjs.push(new M.Polyline({ map: cmap, path: pts.map(LL), strokeWeight: 4, strokeColor: '#062a1c', strokeOpacity: .75, strokeStyle: 'shortdash' }));
+  // 이동 선: 걸을 만한 구간(3km 이하)은 실제 도보 경로(실선), 나머지는 직선 점선. 길(트래킹) 출발→도착은 초록 점선
+  const legs = [];
+  for (let i = 1; i < pts.length; i++) legs.push({ a: pts[i - 1], b: pts[i], trail: pts[i].kind === 'end' });
+  const lines = legs.map(l => new M.Polyline({ map: cmap, path: [LL(l.a), LL(l.b)], strokeWeight: 4, strokeColor: l.trail ? '#13a06f' : '#062a1c', strokeOpacity: .7, strokeStyle: 'shortdash' }));
+  cmapObjs.push(...lines);
   pts.forEach((p, i) => {
     bounds.extend(LL(p));
     const C = CATS[p.cat] || {}, el = document.createElement('button');
@@ -604,6 +629,17 @@ async function drawMap() {
   });
   cmap.relayout();
   if (pts.length > 1) cmap.setBounds(bounds, 40, 30, 30, 30); else cmap.setCenter(LL(pts[0]));
+  // 도보 경로를 받아 오면 직선을 실제 길로 바꾸고, 이동 시간 문구도 실제 값으로 다시 그림
+  const mySig = sig; let changed = false;
+  await Promise.all(legs.map(async (l, i) => {
+    if (l.trail || dist(l.a, l.b) > WALK_MAX || dist(l.a, l.b) < 40) return;
+    const had = !!wkGet(l.a, l.b), w = await getWalk(l.a, l.b);
+    if (!w || cmapSig !== mySig) return;
+    lines[i].setPath(w.points.map(p => new M.LatLng(p[1], p[0])));
+    lines[i].setOptions({ strokeStyle: 'solid', strokeOpacity: .85, strokeWeight: 5 });
+    if (!had) changed = true;
+  }));
+  if (changed && cmapSig === mySig && course) drawCourse(course.saved);
 }
 
 // 자리마다 후보 상위 5곳(+지금 고른 곳)을 옆으로 넘기며 고르는 줄
@@ -625,7 +661,11 @@ function drawCourse(saved) {
   let prev = course.anchor, html = '';
   course.slots.forEach((s, n) => {
     const x = s.cands[s.i], C = CATS[x.cat] || CATS.food, d = dist(prev, x);
-    if (n || (course.anchor && !course.anchor.pid && isFinite(d) && d > 80)) html += `<li class="leg">${n ? (prev.isEnd ? `${esc(prev.name)}(도착)에서 ` : '') : `${esc(course.anchor.name)}에서 `}${legLabel(d)}</li>`;
+    if (n || (course.anchor && !course.anchor.pid && isFinite(d) && d > 80)) {
+      const w = d <= WALK_MAX ? wkGet(prev, x) : null;
+      const lbl = w ? `걸어서 ${Math.max(1, Math.round(w.time / 60))}분 · ${w.distance >= 1000 ? (w.distance / 1000).toFixed(1) + 'km' : Math.round(w.distance / 10) * 10 + 'm'}` : legLabel(d);
+      html += `<li class="leg">${n ? (prev.isEnd ? `${esc(prev.name)}(도착)에서 ` : '') : `${esc(course.anchor.name)}에서 `}${lbl}${isFinite(d) && prev.lat ? ` <a class="leglink" href="${esc(walkLink(prev, x))}" target="_blank" rel="noopener">${d <= WALK_MAX ? '🚶 길찾기' : '길찾기'} ↗</a>` : ''}</li>`;
+    }
     const badge = x.pub ? `<span class="otag m">${esc(SRC[x.trail?.src] || '공공 코스')}</span>` : x.rec ? '<span class="otag r">카카오 추천</span>' : x.visited ? '<span class="otag v">가봤음</span>' : x.pid ? '<span class="otag m">우리 목록</span>' : '';
     const inList = x.pid || list().some(p => p.place?.kid && p.place.kid === x.kid);
     html += `<li class="stop" style="--c:${C.c}"><div class="when"><b>${esc(s.time)}</b><small>${esc(s.label)}</small></div>

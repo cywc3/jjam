@@ -1,5 +1,6 @@
 // 가게가 요즘 뜨는지: 다음(카카오) 블로그·카페 최신 글을 받아 최근 3개월 후기 수·웨이팅 언급을 셈
 //   GET ?q=<검색어: 가게 이름 + 동네>&name=<가게 이름>
+//   GET ?route=<경도,위도;경도,위도>  : 두 지점 사이 도보 경로(카카오맵 도보 경로 API) → { points:[[x,y]…], distance(m), time(초) }
 // 필요한 비밀값: KAKAO_REST_KEY (카카오 개발자 콘솔 → 앱 → REST API 키)
 // 광고 글(협찬·체험단 등)은 세지 않음. 광고 아닌 글의 썸네일 4장을 대표 사진으로 줌. 저장은 하지 않고, 따뜻한 인스턴스에서만 하루 메모리 캐시.
 
@@ -24,11 +25,34 @@ async function search(kind: 'blog' | 'cafe', q: string, key: string, size: numbe
   return await r.json() as { meta: { total_count: number }; documents: Doc[] };
 }
 
+// 도보 경로: 좌표 2개(출발;도착). 결과는 하루 메모리 캐시
+async function walk(route: string, key: string) {
+  const pts = route.split(';').map(p => p.split(',').map(Number));
+  if (pts.length !== 2 || pts.flat().some(n => !isFinite(n))) return json({ error: 'route 형식: 경도,위도;경도,위도' }, 400);
+  const ck = 'walk|' + pts.flat().map(n => n.toFixed(5)).join(','), hit = mem.get(ck);
+  if (hit && Date.now() - hit.t < 86400e3) return json(hit.v);
+  const [[sx, sy], [ex, ey]] = pts;
+  const r = await fetch(`https://dapi.kakao.com/v2/routing/walk?start_x=${sx}&start_y=${sy}&end_x=${ex}&end_y=${ey}`, { headers: { Authorization: `KakaoAK ${key}` } });
+  if (!r.ok) return json({ error: `kakao walk ${r.status}` }, 502);
+  const d = await r.json();
+  if (d.status !== 'OK' || !d.route) return json({ error: 'no route', status: d.status }, 200);
+  const points: number[][] = [];
+  for (const leg of d.route.legs || []) for (const st of leg.steps || []) for (const pt of st.path?.points || []) {
+    const last = points[points.length - 1];
+    if (!last || last[0] !== pt[0] || last[1] !== pt[1]) points.push([+pt[0].toFixed(6), +pt[1].toFixed(6)]);
+  }
+  const v = { points, distance: d.route.properties?.totalDistance, time: d.route.properties?.totalTime };
+  mem.set(ck, { t: Date.now(), v });
+  return json(v);
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   const key = Deno.env.get('KAKAO_REST_KEY');
   if (!key) return json({ error: 'KAKAO_REST_KEY 비밀값이 없어요' }, 500);
-  const u = new URL(req.url), q = (u.searchParams.get('q') || '').trim().slice(0, 60), name = (u.searchParams.get('name') || q).trim().slice(0, 40);
+  const u0 = new URL(req.url), route = u0.searchParams.get('route');
+  if (route) return walk(route, key).catch(e => json({ error: String((e as Error).message || e) }, 502));
+  const u = u0, q = (u.searchParams.get('q') || '').trim().slice(0, 60), name = (u.searchParams.get('name') || q).trim().slice(0, 40);
   if (!q) return json({ error: 'q가 필요해요' }, 400);
   const ck = q + '|' + name, hit = mem.get(ck);
   if (hit && Date.now() - hit.t < 86400e3) return json(hit.v);
