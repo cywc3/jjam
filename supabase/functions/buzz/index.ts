@@ -1,6 +1,6 @@
 // 가게가 요즘 뜨는지: 다음(카카오) 블로그·카페 최신 글을 받아 최근 3개월 후기 수·웨이팅 언급을 셈
 //   GET ?q=<검색어: 가게 이름 + 동네>&name=<가게 이름>
-//   GET ?route=<경도,위도;경도,위도>  : 두 지점 사이 도보 경로(카카오맵 도보 경로 API) → { points:[[x,y]…], distance(m), time(초) }
+//   GET ?route=<경도,위도;(경유지…;)경도,위도>  : 도보 경로, 경유지 최대 5곳(카카오맵 도보 경로 API) → { points:[[x,y]…], distance(m), time(초) }
 // 필요한 비밀값: KAKAO_REST_KEY (카카오 개발자 콘솔 → 앱 → REST API 키)
 // 광고 글(협찬·체험단 등)은 세지 않음. 광고 아닌 글의 썸네일 4장을 대표 사진으로 줌. 저장은 하지 않고, 따뜻한 인스턴스에서만 하루 메모리 캐시.
 
@@ -28,11 +28,12 @@ async function search(kind: 'blog' | 'cafe', q: string, key: string, size: numbe
 // 도보 경로: 좌표 2개(출발;도착). 결과는 하루 메모리 캐시
 async function walk(route: string, key: string) {
   const pts = route.split(';').map(p => p.split(',').map(Number));
-  if (pts.length !== 2 || pts.flat().some(n => !isFinite(n))) return json({ error: 'route 형식: 경도,위도;경도,위도' }, 400);
+  if (pts.length < 2 || pts.length > 7 || pts.flat().some(n => !isFinite(n))) return json({ error: 'route 형식: 경도,위도;(경유지;)경도,위도 — 경유지 5곳까지' }, 400);
   const ck = 'walk|' + pts.flat().map(n => n.toFixed(5)).join(','), hit = mem.get(ck);
   if (hit && Date.now() - hit.t < 86400e3) return json(hit.v);
-  const [[sx, sy], [ex, ey]] = pts;
-  const r = await fetch(`https://dapi.kakao.com/v2/routing/walk?start_x=${sx}&start_y=${sy}&end_x=${ex}&end_y=${ey}`, { headers: { Authorization: `KakaoAK ${key}` } });
+  const [sx, sy] = pts[0], [ex, ey] = pts[pts.length - 1], via = pts.slice(1, -1);
+  const vq = via.length ? `&via_x=${via.map(p => p[0]).join(',')}&via_y=${via.map(p => p[1]).join(',')}` : '';
+  const r = await fetch(`https://dapi.kakao.com/v2/routing/walk?start_x=${sx}&start_y=${sy}&end_x=${ex}&end_y=${ey}${vq}`, { headers: { Authorization: `KakaoAK ${key}` } });
   if (!r.ok) return json({ error: `kakao walk ${r.status}` }, 502);
   const d = await r.json();
   if (d.status !== 'OK' || !d.route) return json({ error: 'no route', status: d.status }, 200);

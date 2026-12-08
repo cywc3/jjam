@@ -316,7 +316,7 @@ function card(p) {
     <div class="pc-top"><span class="otag">${C.e} ${C.n}</span>${p.visited ? '<span class="otag v">가봤음</span>' : ''}${p.place?.lat ? '' : '<span class="otag w">위치 없음</span>'}</div>
     <h3>${esc(p.title)}</h3>${p.trail ? `<p class="pc-trail">${esc(trailLine(p.trail))}</p>` : ''}${sub ? `<p class="pc-sub">${esc(sub)}</p>` : ''}${p.memo ? `<p class="pc-memo">${esc(p.memo)}</p>` : ''}
     ${buzzCats(p.cat) && p.place ? `<div class="buzz" data-bzp="${esc(p.id)}">${(b => photosHtml(b) + buzzHtml(b))(bzGet({ ...p.place, name: p.place.name || p.title }))}</div>` : ''}
-    <div class="pc-acts">${naverA(p)}${buzzCats(p.cat) && p.place ? socialA({ ...p.place, name: p.place.name || p.title }) : ''}${p.place?.lat ? `<button class="mini" data-from="${esc(p.id)}">이 곳으로 코스 짜기</button>` : ''}</div>
+    <div class="pc-acts">${naverA(p)}${buzzCats(p.cat) && p.place ? socialA({ ...p.place, name: p.place.name || p.title }) : ''}${p.trail && p.place?.lat ? `<button class="mini" data-tnavp="${esc(p.id)}">🥾 코스 길찾기</button>` : ''}${p.place?.lat ? `<button class="mini" data-from="${esc(p.id)}">이 곳으로 코스 짜기</button>` : ''}</div>
   </article>`;
 }
 function render() {
@@ -575,13 +575,13 @@ async function buildCourse() {
 // 도보 경로 (buzz 함수 ?route=) — 3km 이하 구간만, 기기에 30일 기억
 const WALK_MAX = 3000;
 let wkCache = (() => { try { return JSON.parse(localStorage.getItem('jjam-walk') || '{}'); } catch (e) { return {}; } })();
-const wkKey = (a, b) => [a.lng, a.lat, b.lng, b.lat].map(n => (+n).toFixed(5)).join(',');
-const wkGet = (a, b) => { const c = wkCache[wkKey(a, b)]; return c && Date.now() - c.t < 30 * 864e5 ? c.v : null; };
+const wkKey = (a, b, v = []) => [a, ...v, b].flatMap(p => [p.lng, p.lat]).map(n => (+n).toFixed(5)).join(',');
+const wkGet = (a, b, v) => { const c = wkCache[wkKey(a, b, v)]; return c && Date.now() - c.t < 30 * 864e5 ? c.v : null; };
 const wkFlight = new Map();
-function getWalk(a, b) {
-  const k = wkKey(a, b), c = wkGet(a, b); if (c) return Promise.resolve(c);
+function getWalk(a, b, v = []) {
+  const k = wkKey(a, b, v), c = wkGet(a, b, v); if (c) return Promise.resolve(c);
   if (wkFlight.has(k)) return wkFlight.get(k);
-  const pr = sb.functions.invoke(`${BUZZ_FN}?route=${a.lng},${a.lat};${b.lng},${b.lat}`, { method: 'GET' }).then(({ data, error }) => {
+  const pr = sb.functions.invoke(`${BUZZ_FN}?route=${[a, ...v, b].map(p => `${p.lng},${p.lat}`).join(';')}`, { method: 'GET' }).then(({ data, error }) => {
     wkFlight.delete(k);
     if (error || !data || data.error || !data.points?.length) return null;
     wkCache[k] = { t: Date.now(), v: data };
@@ -590,6 +590,53 @@ function getWalk(a, b) {
     return data;
   }).catch(() => { wkFlight.delete(k); return null; });
   wkFlight.set(k, pr); return pr;
+}
+// 걷기 코스의 경유지: 데이터의 경유 문구(→, >, ~ 로 이어진 이름)를 출발지 근처에서 찾아 좌표로 (기기에 기억)
+function viaNames(t) {
+  const skip = new Set([tnorm(t.st), tnorm(t.en)]);
+  return [...new Set((t.via || '').split(/\s*(?:→|->|>|~|ㆍ|·|,|\(|\)|\s-\s)\s*/).map(w => w.trim()).filter(w => w.length >= 2 && w.length <= 20 && !skip.has(tnorm(w))))];
+}
+async function trailVias(x) {
+  const t = x.trail; if (!t || !x.lat) return [];
+  const key = 'via:' + (t.id || x.name + (t.via || '').slice(0, 20));
+  if (tgeo[key]) return tgeo[key];
+  const out = [];
+  for (const nm of viaNames(t).slice(0, 8)) {
+    const r = await kSearch(nm, { at: x, radius: 8000, sort: 'acc' }).catch(() => []);
+    const hit = r.find(y => dist(x, y) < 10000);
+    if (hit && !out.some(o => dist(o, hit) < 60)) out.push({ name: nm, lat: hit.lat, lng: hit.lng });
+  }
+  // 5곳까지 고르게
+  const pick = out.length <= 5 ? out : [0, 1, 2, 3, 4].map(i => out[Math.round(i * (out.length - 1) / 4)]);
+  tgeo[key] = pick; try { localStorage.setItem('jjam-tgeo', JSON.stringify(tgeo)); } catch (e) { }
+  return pick;
+}
+// 걷기 코스 전체 경로 점들: 출발 → 경유지 → 도착(순환이면 출발로)
+async function trailPath(x) {
+  const t = x.trail; if (!t || !x.lat) return null;
+  const end = x.end !== undefined ? x.end : await trailEndOf(x);
+  const vias = await trailVias(x).catch(() => []);
+  const last = end?.lat ? end : t.cy === '순환' && vias.length ? { name: x.name, lat: x.lat, lng: x.lng } : vias.length ? vias.at(-1) : null;
+  if (!last) return null;
+  const mid = last === vias.at(-1) ? vias.slice(0, -1) : vias;
+  return { start: x, vias: mid, end: last };
+}
+// 카카오맵 앱 도보 길찾기 (경유지 2곳까지), 앱이 없거나 PC면 웹 길찾기
+function kakaoWalkNav(a, b, vias = []) {
+  const v = vias.length > 2 ? [vias[Math.floor(vias.length / 3)], vias[Math.floor(2 * vias.length / 3)]] : vias;
+  const q = `route?sp=${a.lat},${a.lng}${v[0] ? `&vp=${v[0].lat},${v[0].lng}` : ''}${v[1] ? `&vp2=${v[1].lat},${v[1].lng}` : ''}&ep=${b.lat},${b.lng}&by=FOOT`;
+  const web = walkLink(a, b);
+  if (isAndroidUA) return `intent://${q}#Intent;scheme=kakaomap;package=net.daum.android.map;S.browser_fallback_url=${encodeURIComponent(web)};end`;
+  if (isIOS) return 'kakaomap://' + q;
+  return web;
+}
+async function openTrailNav(x, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = '코스 찾는 중…'; }
+  const tp = await trailPath(x).catch(() => null);
+  if (btn) { btn.disabled = false; btn.textContent = '🥾 코스 길찾기'; }
+  if (!tp) return toast('코스 경유지를 못 찾았어요. 네이버 지도로 출발지를 열어 주세요');
+  const u = kakaoWalkNav(tp.start, tp.end, tp.vias);
+  if (u.startsWith('https:')) window.open(u, '_blank', 'noopener'); else location.href = u;
 }
 // 카카오맵 도보 길찾기 링크 (앱이 있으면 앱으로)
 const walkLink = (a, b) => `https://map.kakao.com/link/by/walk/${encodeURIComponent(a.name || '출발')},${a.lat},${a.lng}/${encodeURIComponent(b.title || b.name || '도착')},${b.lat},${b.lng}`;
@@ -631,14 +678,27 @@ async function drawMap() {
   if (pts.length > 1) cmap.setBounds(bounds, 40, 30, 30, 30); else cmap.setCenter(LL(pts[0]));
   // 도보 경로를 받아 오면 직선을 실제 길로 바꾸고, 이동 시간 문구도 실제 값으로 다시 그림
   const mySig = sig; let changed = false;
-  await Promise.all(legs.map(async (l, i) => {
+  // 걷기 코스: 출발 → 경유지 → 도착을 실제 도보 경로로 (초록 실선), 경유지는 작은 점으로
+  const trailJobs = course.slots.map(s => s.cands[s.i]).filter(x => x?.trail && x.lat).map(async x => {
+    const tp = await trailPath(x).catch(() => null); if (!tp || cmapSig !== mySig) return;
+    for (const v of tp.vias) {
+      const el = document.createElement('span'); el.className = 'cvia'; el.title = v.name;
+      cmapObjs.push(new M.CustomOverlay({ map: cmap, position: new M.LatLng(v.lat, v.lng), content: el, xAnchor: .5, yAnchor: .5, zIndex: 1 }));
+    }
+    const w = await getWalk(tp.start, tp.end, tp.vias); if (!w || cmapSig !== mySig) return;
+    const i = legs.findIndex(l => l.trail && l.a.lat === x.lat && l.a.lng === x.lng), path = w.points.map(p => new M.LatLng(p[1], p[0]));
+    const opt = { strokeColor: '#13a06f', strokeStyle: 'solid', strokeOpacity: .9, strokeWeight: 6 };
+    if (i >= 0) { lines[i].setPath(path); lines[i].setOptions(opt); }
+    else cmapObjs.push(new M.Polyline({ map: cmap, path, ...opt }));
+  });
+  await Promise.all([...trailJobs, ...legs.map(async (l, i) => {
     if (l.trail || dist(l.a, l.b) > WALK_MAX || dist(l.a, l.b) < 40) return;
     const had = !!wkGet(l.a, l.b), w = await getWalk(l.a, l.b);
     if (!w || cmapSig !== mySig) return;
     lines[i].setPath(w.points.map(p => new M.LatLng(p[1], p[0])));
     lines[i].setOptions({ strokeStyle: 'solid', strokeOpacity: .85, strokeWeight: 5 });
     if (!had) changed = true;
-  }));
+  })]);
   if (changed && cmapSig === mySig && course) drawCourse(course.saved);
 }
 
@@ -671,7 +731,7 @@ function drawCourse(saved) {
     html += `<li class="stop" style="--c:${C.c}"><div class="when"><b>${esc(s.time)}</b><small>${esc(s.label)}</small></div>
       <div class="sbody"><div class="pc-top"><span class="otag">${C.e} ${C.n}</span>${badge}</div>
       <h3>${esc(x.title || x.name)}</h3><p class="pc-sub">${esc([x.title && x.title !== x.name ? (x.trail ? '출발 ' : '') + x.name : '', x.rec && !x.pub ? (x.kcat || '').split(' > ').pop() : '', region(x.jibun || x.addr)].filter(Boolean).join(' · '))}</p>${x.trail ? `<p class="pc-trail">${esc(trailLine(x.trail))}${x.end ? ` · 도착 ${esc(x.end.name)}` : ''}</p>` : ''}${buzzCats(x.cat) && !x.trail ? `<div class="buzz">${photosHtml(bzGet(x))}${buzzHtml(bzGet(x)) || (course.buzzed ? '' : '<small class="mute">후기 세는 중…</small>')}</div>` : ''}
-      <div class="pc-acts">${naverA({ title: x.name, naver: x.naver, place: x, trail: x.trail }, undefined, x.pid)}${buzzCats(x.cat) && !x.trail ? socialA(x) : ''}${x.rec && !inList ? `<button class="mini" data-keep="${n}">☆ 목록에 담기</button>` : ''}</div>${s.cands.length > 1 && !s.fixed && !saved ? stripHtml(s, n, prev) : ''}</div></li>`;
+      <div class="pc-acts">${naverA({ title: x.name, naver: x.naver, place: x, trail: x.trail }, undefined, x.pid)}${buzzCats(x.cat) && !x.trail ? socialA(x) : ''}${x.trail ? `<button class="mini" data-tnav="${n}">🥾 코스 길찾기</button>` : ''}${x.rec && !inList ? `<button class="mini" data-keep="${n}">☆ 목록에 담기</button>` : ''}</div>${s.cands.length > 1 && !s.fixed && !saved ? stripHtml(s, n, prev) : ''}</div></li>`;
     prev = x.end ? { ...x.end, isEnd: true } : x;
   });
   const last = course.slots.at(-1).cands[course.slots.at(-1).i];
@@ -720,6 +780,8 @@ function bind() {
   document.addEventListener('click', e => { if (e.target.closest('#oDlg a')) saveDraft(); const a = e.target.closest('[data-nv]'); if (a) try { localStorage.setItem(NVWAIT, JSON.stringify({ id: a.dataset.nv, at: Date.now() })); } catch (err) { } }, true);
   document.getElementById('out').addEventListener('click', e => {
     if (e.target.closest('[data-oadd]')) return openEdit();
+    const tp = e.target.closest('[data-tnavp]');
+    if (tp) { const p = places.get(tp.dataset.tnavp); openTrailNav({ ...toStop(p) }, tp); return; }
     const f = e.target.closest('[data-from]');
     if (f) { courseFrom(places.get(f.dataset.from)); return; }
     const cs = e.target.closest('[data-course]');
@@ -780,6 +842,8 @@ function bind() {
   $('#cGo').addEventListener('click', buildCourse);
   $('#cWhere').addEventListener('keydown', e => { if (e.key === 'Enter' && $('#cWhereSug').hidden) { e.preventDefault(); buildCourse(); } });
   $('#cOut').addEventListener('click', e => {
+    const tn = e.target.closest('[data-tnav]');
+    if (tn) { const s = course.slots[+tn.dataset.tnav]; openTrailNav(s.cands[s.i], tn); return; }
     const pk = e.target.closest('[data-pick]');
     if (pk) {
       const [n, i] = pk.dataset.pick.split(':').map(Number), s = course.slots[n];

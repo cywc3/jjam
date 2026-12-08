@@ -338,3 +338,4 @@ body.outmode .tabs,body.outmode #addForm{display:none}
 .cpin.sub{min-width:0;height:24px;font-size:11px;line-height:18px;padding:0 6px;opacity:.9}
 @media(max-width:600px){.cmap{height:220px}}
 .leglink{margin-left:8px;font-weight:700;color:#062a1c;text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
+.cvia{display:block;width:10px;height:10px;border-radius:50%;background:#13a06f;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4)}
