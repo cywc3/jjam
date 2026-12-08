@@ -1,7 +1,7 @@
 // 가게가 요즘 뜨는지: 다음(카카오) 블로그·카페 최신 글을 받아 최근 3개월 후기 수·웨이팅 언급을 셈
 //   GET ?q=<검색어: 가게 이름 + 동네>&name=<가게 이름>
 // 필요한 비밀값: KAKAO_REST_KEY (카카오 개발자 콘솔 → 앱 → REST API 키)
-// 광고 글(협찬·체험단 등)은 세지 않음. 저장은 하지 않고, 따뜻한 인스턴스에서만 하루 메모리 캐시.
+// 광고 글(협찬·체험단 등)은 세지 않음. 광고 아닌 글의 썸네일 4장을 대표 사진으로 줌. 저장은 하지 않고, 따뜻한 인스턴스에서만 하루 메모리 캐시.
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -16,7 +16,7 @@ const WAIT = /웨이팅|줄\s?(을\s?)?서|줄이\s?길|오픈런|대기\s?(시�
 const strip = (s: string) => (s || '').replace(/<[^>]+>/g, '').replace(/&[a-z#0-9]+;/gi, ' ').trim();
 const norm = (s: string) => (s || '').toLowerCase().replace(/[\s·\-()\[\]_.,'"!?~]/g, '');
 
-type Doc = { title: string; contents: string; url: string; datetime: string; blogname?: string; cafename?: string };
+type Doc = { title: string; contents: string; url: string; datetime: string; blogname?: string; cafename?: string; thumbnail?: string };
 async function search(kind: 'blog' | 'cafe', q: string, key: string, size: number) {
   const u = `https://dapi.kakao.com/v2/search/${kind}?query=${encodeURIComponent(q)}&sort=recency&size=${size}`;
   const r = await fetch(u, { headers: { Authorization: `KakaoAK ${key}` } });
@@ -39,6 +39,7 @@ Deno.serve(async (req) => {
     const since = Date.now() - 90 * 864e5;
     let recent = 0, waiting = 0, ads = 0, related = 0;
     const posts: { title: string; url: string; date: string; from: string; wait: boolean }[] = [];
+    const thumbs: { src: string; url: string }[] = []; // 대표 사진: 광고 아닌 최근 글의 썸네일
     for (const d of [...blog.documents, ...(cafe?.documents || [])]) {
       const text = strip(d.title) + ' ' + strip(d.contents);
       if (core.length >= 2 && !norm(text).includes(core)) continue;
@@ -46,9 +47,10 @@ Deno.serve(async (req) => {
       if (AD.test(text)) { ads++; continue; }
       const t = Date.parse(d.datetime), w = WAIT.test(text);
       if (t >= since) { recent++; if (w) waiting++; }
+      if (d.thumbnail && thumbs.length < 4) thumbs.push({ src: d.thumbnail.replace(/^http:/, 'https:'), url: d.url });
       if (posts.length < 5) posts.push({ title: strip(d.title).slice(0, 80), url: d.url, date: (d.datetime || '').slice(0, 10), from: d.blogname || d.cafename || '', wait: w });
     }
-    const v = { q, total: blog.meta.total_count + (cafe?.meta.total_count || 0), sampled: blog.documents.length + (cafe?.documents.length || 0), related, recent, waiting, ads, posts, at: new Date().toISOString() };
+    const v = { q, total: blog.meta.total_count + (cafe?.meta.total_count || 0), sampled: blog.documents.length + (cafe?.documents.length || 0), related, recent, waiting, ads, posts, thumbs, at: new Date().toISOString() };
     mem.set(ck, { t: Date.now(), v });
     return json(v);
   } catch (e) {

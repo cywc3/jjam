@@ -195,7 +195,7 @@ function areaWord(a) {
   return (t[1] || '').replace(/(시|군|구)$/, '');
 }
 const buzzQ = x => `${x.name} ${areaWord(x.jibun || x.addr)}`.trim();
-let bzCache = (() => { try { return JSON.parse(localStorage.getItem('jjam-buzz') || '{}'); } catch (e) { return {}; } })();
+let bzCache = (() => { try { return JSON.parse(localStorage.getItem('jjam-buzz2') || '{}'); } catch (e) { return {}; } })();
 const bzFlight = new Map(), bzErr = new Map();
 const bzGet = x => { const q = buzzQ(x), c = bzCache[q]; return c && Date.now() - c.t < 7 * 864e5 ? c.v : bzErr.has(q) ? { error: bzErr.get(q) } : null; };
 function getBuzz(x) {
@@ -211,12 +211,18 @@ function getBuzz(x) {
     }
     bzCache[q] = { t: Date.now(), v: data };
     const ks = Object.keys(bzCache); if (ks.length > 400) for (const k of ks.slice(0, 100)) delete bzCache[k];
-    try { localStorage.setItem('jjam-buzz', JSON.stringify(bzCache)); } catch (e) { }
+    try { localStorage.setItem('jjam-buzz2', JSON.stringify(bzCache)); } catch (e) { }
     return data;
   }).catch(() => { bzFlight.delete(q); return null; });
   bzFlight.set(q, pr); return pr;
 }
 const bzScore = b => b && !b.error ? b.recent + 2 * b.waiting : -1;
+// 대표 사진 (블로그·카페 글 썸네일, 누르면 그 글로)
+const thumbOf = x => { const b = bzGet(x); return b && !b.error && b.thumbs?.[0]?.src ? safeUrl(b.thumbs[0].src) : ''; };
+function photosHtml(b, n = 3) {
+  const t = (b && !b.error && b.thumbs || []).filter(t => safeUrl(t.src)).slice(0, n);
+  return t.length ? `<div class="photos">${t.map(t => `<a href="${esc(safeUrl((t.url || '').replace(/^http:/, 'https:')) || '#')}" target="_blank" rel="noopener"><img src="${esc(t.src)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.remove()"></a>`).join('')}</div>` : '';
+}
 function buzzHtml(b) {
   if (!b) return '';
   if (b.error) return `<small class="mute">후기 수를 못 가져왔어요: ${esc(b.error)}</small>`;
@@ -234,9 +240,9 @@ async function fillCardBuzz() {
   for (const el of els) {
     const p = places.get(el.dataset.bzp); if (!p?.place) continue;
     const x = { ...p.place, name: p.place.name || p.title }, c = bzGet(x);
-    if (c) el.innerHTML = buzzHtml(c); else todo.push([el, x]);
+    if (c) el.innerHTML = photosHtml(c) + buzzHtml(c); else todo.push([el, x]);
   }
-  for (let i = 0; i < todo.length; i += 3) await Promise.all(todo.slice(i, i + 3).map(async ([el, x]) => { const b = await getBuzz(x); if (b && el.isConnected) el.innerHTML = buzzHtml(b); }));
+  for (let i = 0; i < todo.length; i += 3) await Promise.all(todo.slice(i, i + 3).map(async ([el, x]) => { const b = await getBuzz(x); if (b && el.isConnected) el.innerHTML = photosHtml(b) + buzzHtml(b); }));
 }
 // 코스: 지금 보이는 장소와, 아직 안 건드린 자리의 카카오 추천 후보를 요즘 뜨는 순으로
 async function fillCourseBuzz(c) {
@@ -244,7 +250,10 @@ async function fillCourseBuzz(c) {
   for (const s of c.slots) {
     const cur = s.cands[s.i];
     if (buzzCats(cur.cat) && !cur.trail) jobs.push(getBuzz(cur));
-    if (!c.saved && !s.touched && !s.fixed) for (const x of s.cands.filter(x => x.rec && !x.pub && buzzCats(x.cat)).slice(0, 8)) jobs.push(getBuzz(x));
+    if (!c.saved && !s.fixed) {
+      for (const x of s.cands.filter(x => x.rec && !x.pub && buzzCats(x.cat)).slice(0, 8)) jobs.push(getBuzz(x));
+      for (const x of s.cands.slice(0, TOPN).filter(x => !x.rec && buzzCats(x.cat) && !x.trail)) jobs.push(getBuzz(x));
+    }
   }
   await Promise.all(jobs);
   if (course !== c) return;
@@ -306,7 +315,7 @@ function card(p) {
   return `<article class="pcard${p.visited ? ' seen' : ''}" style="--c:${C.c}" data-pid="${esc(p.id)}" tabindex="0" role="button" aria-label="${esc(p.title)} 편집">
     <div class="pc-top"><span class="otag">${C.e} ${C.n}</span>${p.visited ? '<span class="otag v">가봤음</span>' : ''}${p.place?.lat ? '' : '<span class="otag w">위치 없음</span>'}</div>
     <h3>${esc(p.title)}</h3>${p.trail ? `<p class="pc-trail">${esc(trailLine(p.trail))}</p>` : ''}${sub ? `<p class="pc-sub">${esc(sub)}</p>` : ''}${p.memo ? `<p class="pc-memo">${esc(p.memo)}</p>` : ''}
-    ${buzzCats(p.cat) && p.place ? `<div class="buzz" data-bzp="${esc(p.id)}">${buzzHtml(bzGet({ ...p.place, name: p.place.name || p.title }))}</div>` : ''}
+    ${buzzCats(p.cat) && p.place ? `<div class="buzz" data-bzp="${esc(p.id)}">${(b => photosHtml(b) + buzzHtml(b))(bzGet({ ...p.place, name: p.place.name || p.title }))}</div>` : ''}
     <div class="pc-acts">${naverA(p)}${buzzCats(p.cat) && p.place ? socialA({ ...p.place, name: p.place.name || p.title }) : ''}${p.place?.lat ? `<button class="mini" data-from="${esc(p.id)}">이 곳으로 코스 짜기</button>` : ''}</div>
   </article>`;
 }
@@ -563,6 +572,18 @@ async function buildCourse() {
   } catch (e) { $('#cOut').innerHTML = `<p class="cmsg">${esc(e.message)}</p>`; }
   finally { cBusy = false; $('#cGo').disabled = false; }
 }
+// 자리마다 후보 상위 5곳(+지금 고른 곳)을 옆으로 넘기며 고르는 줄
+const TOPN = 5;
+function stripHtml(s, n, from) {
+  const idx = s.cands.slice(0, TOPN).map((_, i) => i); if (s.i >= TOPN) idx.push(s.i);
+  return `<div class="cstrip" data-strip="${n}" aria-label="다른 후보">${idx.map(i => {
+    const x = s.cands[i], C = CATS[x.cat] || CATS.food, b = bzGet(x), img = thumbOf(x), d = dist(from, x);
+    const tag = b && !b.error ? (b.recent ? `🔥${b.recent}${b.waiting ? ` · 웨이팅${b.waiting}` : ''}` : '후기 적음') : x.trail ? trailLine(x.trail).split(' · ').slice(0, 2).join(' · ') : x.pid ? '우리 목록' : '';
+    return `<button type="button" class="ccand${i === s.i ? ' on' : ''}" data-pick="${n}:${i}" style="--c:${C.c}"${i === s.i ? ' aria-current="true"' : ''}>
+      <span class="cimg">${img ? `<img src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<i>${C.e}</i></span>
+      <b>${esc(x.title || x.name)}</b><small>${esc([tag, isFinite(d) ? (d < 1000 ? Math.round(d / 10) * 10 + 'm' : (d / 1000).toFixed(1) + 'km') : ''].filter(Boolean).join(' · '))}</small></button>`;
+  }).join('')}</div>`;
+}
 function drawCourse(saved) {
   if (!course) { $('#cOut').innerHTML = ''; return; }
   if (saved) course.saved = saved;
@@ -575,15 +596,17 @@ function drawCourse(saved) {
     const inList = x.pid || list().some(p => p.place?.kid && p.place.kid === x.kid);
     html += `<li class="stop" style="--c:${C.c}"><div class="when"><b>${esc(s.time)}</b><small>${esc(s.label)}</small></div>
       <div class="sbody"><div class="pc-top"><span class="otag">${C.e} ${C.n}</span>${badge}</div>
-      <h3>${esc(x.title || x.name)}</h3><p class="pc-sub">${esc([x.title && x.title !== x.name ? (x.trail ? '출발 ' : '') + x.name : '', x.rec && !x.pub ? (x.kcat || '').split(' > ').pop() : '', region(x.jibun || x.addr)].filter(Boolean).join(' · '))}</p>${x.trail ? `<p class="pc-trail">${esc(trailLine(x.trail))}${x.end ? ` · 도착 ${esc(x.end.name)}` : ''}</p>` : ''}${buzzCats(x.cat) && !x.trail ? `<div class="buzz">${buzzHtml(bzGet(x)) || (course.buzzed ? '' : '<small class="mute">후기 세는 중…</small>')}</div>` : ''}
-      <div class="pc-acts">${naverA({ title: x.name, naver: x.naver, place: x, trail: x.trail }, undefined, x.pid)}${buzzCats(x.cat) && !x.trail ? socialA(x) : ''}${s.cands.length > 1 && !s.fixed && !saved ? `<button class="mini" data-swap="${n}">↻ 다른 곳 <small>${s.i + 1}/${s.cands.length}</small></button>` : ''}${x.rec && !inList ? `<button class="mini" data-keep="${n}">☆ 목록에 담기</button>` : ''}</div></div></li>`;
+      <h3>${esc(x.title || x.name)}</h3><p class="pc-sub">${esc([x.title && x.title !== x.name ? (x.trail ? '출발 ' : '') + x.name : '', x.rec && !x.pub ? (x.kcat || '').split(' > ').pop() : '', region(x.jibun || x.addr)].filter(Boolean).join(' · '))}</p>${x.trail ? `<p class="pc-trail">${esc(trailLine(x.trail))}${x.end ? ` · 도착 ${esc(x.end.name)}` : ''}</p>` : ''}${buzzCats(x.cat) && !x.trail ? `<div class="buzz">${photosHtml(bzGet(x))}${buzzHtml(bzGet(x)) || (course.buzzed ? '' : '<small class="mute">후기 세는 중…</small>')}</div>` : ''}
+      <div class="pc-acts">${naverA({ title: x.name, naver: x.naver, place: x, trail: x.trail }, undefined, x.pid)}${buzzCats(x.cat) && !x.trail ? socialA(x) : ''}${x.rec && !inList ? `<button class="mini" data-keep="${n}">☆ 목록에 담기</button>` : ''}</div>${s.cands.length > 1 && !s.fixed && !saved ? stripHtml(s, n, prev) : ''}</div></li>`;
     prev = x.end ? { ...x.end, isEnd: true } : x;
   });
   const last = course.slots.at(-1).cands[course.slots.at(-1).i];
+  const scrolls = [...document.querySelectorAll('#cOut [data-strip]')].map(e => [e.dataset.strip, e.scrollLeft]);
   $('#cOut').innerHTML = `<ol class="course">${html}</ol>
     <div class="cacts">${saved ? `<span class="mute small">저장한 코스: ${esc(saved.title)}</span>` : '<button class="btn pri" id="cSave">이 코스 저장</button><button class="btn" id="cAgain">다시 짜기</button>'}
     <a class="btn" href="https://map.kakao.com/link/to/${encodeURIComponent(last.name)},${last.lat},${last.lng}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;text-decoration:none">마지막 장소 길찾기 ↗</a></div>
-    <p class="cmsg small">${saved ? '' : '‘카카오 추천’은 근처 후보 중 최근 3달 블로그·카페 후기(협찬 제외)가 많은 순이에요. 🔥를 누르면 최근 글을 볼 수 있어요.'}</p>`;
+    <p class="cmsg small">${saved ? '' : '자리마다 아래 줄을 옆으로 넘겨 다른 곳을 고를 수 있어요. 카카오 추천은 최근 3달 블로그·카페 후기(협찬 제외)가 많은 순이에요.'}</p>`;
+  for (const [k, v] of scrolls) { const e = document.querySelector(`#cOut [data-strip="${k}"]`); if (e) e.scrollLeft = v; }
 }
 function setAnchor(a) {
   cAnchor = a;
@@ -682,6 +705,14 @@ function bind() {
   $('#cGo').addEventListener('click', buildCourse);
   $('#cWhere').addEventListener('keydown', e => { if (e.key === 'Enter' && $('#cWhereSug').hidden) { e.preventDefault(); buildCourse(); } });
   $('#cOut').addEventListener('click', e => {
+    const pk = e.target.closest('[data-pick]');
+    if (pk) {
+      const [n, i] = pk.dataset.pick.split(':').map(Number), s = course.slots[n];
+      if (s.i === i) return;
+      s.touched = true; s.i = i; drawCourse(course.saved);
+      const x = s.cands[i]; if (x.trail && x.end === undefined) trailEndOf(x).then(e => { x.end = e; drawCourse(course.saved); });
+      return;
+    }
     const sw = e.target.closest('[data-swap]');
     if (sw) {
       const s = course.slots[+sw.dataset.swap]; s.touched = true; s.i = (s.i + 1) % s.cands.length; drawCourse(course.saved);
