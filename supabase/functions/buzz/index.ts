@@ -1,0 +1,57 @@
+// 가게가 요즘 뜨는지: 다음(카카오) 블로그·카페 최신 글을 받아 최근 3개월 후기 수·웨이팅 언급을 셈
+//   GET ?q=<검색어: 가게 이름 + 동네>&name=<가게 이름>
+// 필요한 비밀값: KAKAO_REST_KEY (카카오 개발자 콘솔 → 앱 → REST API 키)
+// 광고 글(협찬·체험단 등)은 세지 않음. 저장은 하지 않고, 따뜻한 인스턴스에서만 하루 메모리 캐시.
+
+const cors = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=86400' } });
+
+const mem = new Map<string, { t: number; v: unknown }>();
+const AD = /협찬|제공\s?받|체험단|원고료|소정의|지원\s?받아|업체로부터|광고\s?포함|유료\s?광고|내돈내산\s?아님/;
+const WAIT = /웨이팅|줄\s?(을\s?)?서|줄이\s?길|오픈런|대기\s?(시간|번호|인원|팀)|테이블링|캐치테이블/;
+const strip = (s: string) => (s || '').replace(/<[^>]+>/g, '').replace(/&[a-z#0-9]+;/gi, ' ').trim();
+const norm = (s: string) => (s || '').toLowerCase().replace(/[\s·\-()\[\]_.,'"!?~]/g, '');
+
+type Doc = { title: string; contents: string; url: string; datetime: string; blogname?: string; cafename?: string };
+async function search(kind: 'blog' | 'cafe', q: string, key: string, size: number) {
+  const u = `https://dapi.kakao.com/v2/search/${kind}?query=${encodeURIComponent(q)}&sort=recency&size=${size}`;
+  const r = await fetch(u, { headers: { Authorization: `KakaoAK ${key}` } });
+  if (!r.ok) throw new Error(`kakao ${kind} ${r.status}`);
+  return await r.json() as { meta: { total_count: number }; documents: Doc[] };
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  const key = Deno.env.get('KAKAO_REST_KEY');
+  if (!key) return json({ error: 'KAKAO_REST_KEY 비밀값이 없어요' }, 500);
+  const u = new URL(req.url), q = (u.searchParams.get('q') || '').trim().slice(0, 60), name = (u.searchParams.get('name') || q).trim().slice(0, 40);
+  if (!q) return json({ error: 'q가 필요해요' }, 400);
+  const ck = q + '|' + name, hit = mem.get(ck);
+  if (hit && Date.now() - hit.t < 86400e3) return json(hit.v);
+  try {
+    const [blog, cafe] = await Promise.all([search('blog', q, key, 50), search('cafe', q, key, 25).catch(() => null)]);
+    // 가게 이름이 실제로 들어간 글만 (지점명 '○○점'은 떼고 비교)
+    const core = norm(name.replace(/\s*\S+점$/, '')) || norm(name);
+    const since = Date.now() - 90 * 864e5;
+    let recent = 0, waiting = 0, ads = 0, related = 0;
+    const posts: { title: string; url: string; date: string; from: string; wait: boolean }[] = [];
+    for (const d of [...blog.documents, ...(cafe?.documents || [])]) {
+      const text = strip(d.title) + ' ' + strip(d.contents);
+      if (core.length >= 2 && !norm(text).includes(core)) continue;
+      related++;
+      if (AD.test(text)) { ads++; continue; }
+      const t = Date.parse(d.datetime), w = WAIT.test(text);
+      if (t >= since) { recent++; if (w) waiting++; }
+      if (posts.length < 5) posts.push({ title: strip(d.title).slice(0, 80), url: d.url, date: (d.datetime || '').slice(0, 10), from: d.blogname || d.cafename || '', wait: w });
+    }
+    const v = { q, total: blog.meta.total_count + (cafe?.meta.total_count || 0), sampled: blog.documents.length + (cafe?.documents.length || 0), related, recent, waiting, ads, posts, at: new Date().toISOString() };
+    mem.set(ck, { t: Date.now(), v });
+    return json(v);
+  } catch (e) {
+    return json({ error: String((e as Error).message || e) }, 502);
+  }
+});

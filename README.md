@@ -41,6 +41,12 @@ Supabase **Edge Functions → Deploy a new function → Via Editor** → 이름 
 3. JavaScript 키를 `config.js`의 `KAKAO_JS_KEY`에 넣고 커밋 (도메인이 묶인 키라 공개돼도 괜찮아요)
 4. Supabase에서 `supabase/schema.sql`을 다시 Run (같이 갈 곳 `places` 테이블이 생겨요. 이미 있는 건 그대로 둬요)
 
+### 1-3. 요즘 뜨는 집 (같이 시간 나면의 🔥 후기 수)
+1. 카카오 개발자 콘솔 → 같은 앱 → **REST API 키** 확인
+2. Supabase **Edge Functions → Secrets**에 `KAKAO_REST_KEY` = REST API 키
+3. **Edge Functions → Deploy a new function → Via Editor** → 이름 `buzz` → `supabase/functions/buzz/index.ts` 붙여넣고 Deploy
+   (다음 블로그·카페 최신 글 75개 중 최근 3달, 협찬·체험단 글은 빼고 셈)
+
 ### 2. GitHub Pages
 레포 **Settings → Pages → Build and deployment → Deploy from a branch → `main` / root** → Save.
 1~2분 뒤 `https://<github아이디>.github.io/<레포이름>/` 에서 열려요.
