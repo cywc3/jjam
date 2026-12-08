@@ -351,3 +351,4 @@ body.outmode .tabs,body.outmode #addForm{display:none}
 .cpin.start{background:#185fa5}.cpin.end{background:#a32d2d}
 .medot{display:block;width:16px;height:16px;border-radius:50%;background:#2563eb;border:3px solid #fff;box-shadow:0 0 0 6px rgba(37,99,235,.25)}
 .ogpx label.mini{margin-top:6px;width:max-content}
+.tsheet .acts{flex-wrap:wrap;gap:8px}

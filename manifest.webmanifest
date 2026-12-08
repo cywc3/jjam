@@ -11,11 +11,28 @@
   "share_target": {
     "action": "./share",
     "method": "POST",
-    "enctype": "application/x-www-form-urlencoded",
+    "enctype": "multipart/form-data",
     "params": {
       "title": "title",
       "text": "text",
-      "url": "url"
+      "url": "url",
+      "files": [
+        {
+          "name": "files",
+          "accept": [
+            ".gpx",
+            "application/gpx+xml",
+            "application/xml",
+            "text/xml",
+            "application/octet-stream",
+            ".json",
+            "application/json",
+            ".csv",
+            "text/csv",
+            "text/plain"
+          ]
+        }
+      ]
     }
   },
   "icons": [

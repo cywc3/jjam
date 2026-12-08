@@ -229,7 +229,7 @@
     <p id="tInfo" class="tinfo"></p>
     <div id="tElev"></div>
     <p id="tHere" class="there" aria-live="polite"></p>
-    <div class="acts"><button type="button" class="btn" id="tMe" aria-pressed="false">📍 내 위치</button><button type="button" class="btn" id="tGpx" hidden>GPX 받기</button><span class="r"><a class="btn" id="tNav" target="_blank" rel="noopener" hidden style="display:inline-flex;align-items:center;text-decoration:none">카카오맵 길찾기 ↗</a><button type="button" class="btn pri" id="tClose">닫기</button></span></div>
+    <div class="acts"><button type="button" class="btn" id="tMe" aria-pressed="false">📍 내 위치</button><button type="button" class="btn" id="tGpx" hidden>GPX 받기</button><button type="button" class="btn" id="tEt" hidden>에브리트레일에서 GPX 찾기 ↗</button><a class="btn" id="tEtOpen" target="_blank" rel="noopener" hidden style="display:inline-flex;align-items:center;text-decoration:none">에브리트레일 페이지 ↗</a><span class="r"><a class="btn" id="tNav" target="_blank" rel="noopener" hidden style="display:inline-flex;align-items:center;text-decoration:none">카카오맵 길찾기 ↗</a><button type="button" class="btn pri" id="tClose">닫기</button></span></div>
     <p class="credit mute small">코스 선: 두루누비(한국관광공사) GPX · © OpenStreetMap 기여자 · 직접 올린 GPX · 경유지로 만든 선은 카카오 도보 경로로 이은 추정이에요</p>
   </div>
 </div>
@@ -244,7 +244,7 @@
     <div class="oplace" id="oTrail" hidden></div>
     <div class="fld osrch" id="oLocBox" hidden><span>위치 <small class="mute">출발지·산 이름·공원 이름</small></span><input id="oLoc" placeholder="예: 북한산성 탐방지원센터"><span class="suggest" id="oLocSug" hidden></span></div>
     <div class="oplace" id="oPlace"></div>
-    <div class="fld ogpx" id="oGpxBox" hidden><span>코스 GPX <small class="mute">선택 · 트랭글·램블러·두루누비에서 받은 파일</small></span><div class="oplace" id="oGpx"></div><label class="mini" style="cursor:pointer">GPX 올리기<input type="file" id="oGpxFile" accept=".gpx,application/gpx+xml,application/xml,text/xml" hidden></label></div>
+    <div class="fld ogpx" id="oGpxBox" hidden><span>코스 GPX <small class="mute">선택 · 트랭글·램블러·두루누비에서 받은 파일</small></span><div class="oplace" id="oGpx"></div><span class="segs" style="margin-top:6px"><label class="mini" style="cursor:pointer">GPX 올리기<input type="file" id="oGpxFile" accept=".gpx,application/gpx+xml,application/xml,text/xml" hidden></label><button type="button" class="mini" id="oEt">에브리트레일에서 찾기 ↗</button></span></div>
     <div class="segs" id="oLinks" style="margin:-4px 0 14px"></div>
     <label class="fld"><span>메모 <small class="mute">뭐가 끌렸는지, 누가 추천했는지</small></span><textarea id="oMemo"></textarea></label>
     <label class="fld"><span>네이버 지도 공유 <small class="mute">선택 · 정확한 가게로 바로 열려요</small></span><input id="oNaver" placeholder="네이버 지도에서 ‘공유 → 복사’한 것 그대로 붙여넣기"><small class="mute" id="oNaverHint">붙여넣으면 이름·위치까지 네이버 기준으로 채워요. 폰에선 카드의 <b>네이버 지도</b>로 열어서 거기서 공유 → <b>짬 나면</b>을 누르면 이 항목에 링크만 붙어요.</small></label>

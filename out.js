@@ -715,6 +715,49 @@ function navFor(x, tr) {
   return end ? kakaoWalkNav(start, end) : null;
 }
 
+/* ---------- 에브리트레일에서 GPX 받아 오기 (네이버 장소 공유처럼) ---------- */
+// 사이트 안 검색 주소가 없어서 구글에서 사이트 한정으로 검색
+const ET_RE = /https?:\/\/(?:www\.)?everytrail\.co\.kr\/[^\s'"<>]+/;
+export const isEtShare = t => ET_RE.test(t || '') && !/<gpx[\s>]/i.test(t || '');
+const etSearch = name => `https://www.google.com/search?q=${encodeURIComponent('site:everytrail.co.kr ' + name)}`;
+const GPXWAIT = 'jjam-gpxwait';
+function gpxWaiting() { try { const w = JSON.parse(localStorage.getItem(GPXWAIT) || 'null'); return w && Date.now() - w.at < 40 * 60e3 && places.has(w.id) ? w.id : null; } catch (e) { return null; } }
+function etFor(id, name) { try { localStorage.setItem(GPXWAIT, JSON.stringify({ id, at: Date.now() })); } catch (e) { } window.open(etSearch(name), '_blank', 'noopener'); }
+function gpxToTrack(text, fallback) {
+  const g = parseGpx(text), pts = simplify(g.points, 5, 1500);
+  return { points: pts, name: g.name || fallback || 'GPX', src: 'upload' };
+}
+function attachTrack(item, tr, et) {
+  const old = item, nxt = { ...item, track: tr, ...(et ? { et } : {}) };
+  trkMem.delete('up:' + item.id); put(nxt);
+  toast(`‘${item.title}’에 코스 선(GPX)을 넣었어요`, '되돌리기', () => put(old), 8000);
+}
+// 공유로 들어온 GPX: 작성 중인 폼 → 방금 찾으러 간 항목 → 출발점이 가까운(300m) 걷기 항목 → 새로 담기
+export async function openGpxShare(text) {
+  if (!ready) return false;
+  let tr; try { tr = gpxToTrack(text); } catch (e) { toast(e.message); return true; }
+  if (edit) { edit.track = tr; $('#oDlg').classList.add('on'); drawEdit(); toast('작성 중인 항목에 GPX를 넣었어요. 저장을 눌러 주세요'); return true; }
+  await Promise.race([loadedP?.catch(() => { }), new Promise(r => setTimeout(r, 6000))]);
+  const wid = gpxWaiting(); localStorage.removeItem(GPXWAIT);
+  const s0 = tr.points[0];
+  const hit = (wid && places.get(wid)) || list().filter(p => isWalk(p.cat) && p.place?.lat).map(p => ({ p, d: hav(s0, [p.place.lng, p.place.lat]) })).filter(o => o.d < 300).sort((a, b) => a.d - b.d)[0]?.p;
+  if (hit) { attachTrack(hit, tr); return true; }
+  openEdit(); edit.cat = 'trek'; edit.track = tr; edit.title = tr.name; $('#oTitle').value = tr.name;
+  edit.place = { name: '출발점', addr: '', lat: s0[1], lng: s0[0] }; drawEdit();
+  return true;
+}
+// 에브리트레일 페이지 주소만 공유된 경우: 그 항목에 링크로 붙이고 GPX 받는 법 안내
+export async function openEtShare(text) {
+  if (!ready) return false;
+  const url = (text.match(ET_RE) || [''])[0];
+  if (edit) { edit.et = url; drawEdit(); toast('에브리트레일 링크를 넣었어요. 그 페이지에서 GPX 파일을 받아 공유하면 선이 들어가요'); return true; }
+  await Promise.race([loadedP?.catch(() => { }), new Promise(r => setTimeout(r, 6000))]);
+  const wid = gpxWaiting(), it = wid && places.get(wid);
+  if (it) { put({ ...it, et: url }); toast(`‘${it.title}’에 에브리트레일 링크를 붙였어요. GPX 파일을 받아 공유하면 선도 들어가요`, null, null, 8000); return true; }
+  toast('에브리트레일 링크예요. 코스 GPX 파일을 받아서 공유해 주세요');
+  return true;
+}
+
 /* ---------- 코스 지도 (크게 보기): 선, 1km 표시, 고도, 내 위치 ---------- */
 let tmap = null, tmapObjs = [], tWatch = null, tCur = null;
 async function openTrailMap(x) {
@@ -751,6 +794,8 @@ async function openTrailMap(x) {
   tmap.relayout(); tmap.setBounds(bounds, 30, 30, 30, 30);
   const nav = navFor(x, tr); $('#tNav').hidden = !nav; if (nav) $('#tNav').href = nav;
   $('#tGpx').hidden = !tr;
+  const own = x.pid && places.get(x.pid), weak = !tr || tr.src === 'auto' || tr.src === 'osm';
+  $('#tEt').hidden = !(weak && own); $('#tEtOpen').hidden = !own?.et; if (own?.et) $('#tEtOpen').href = own.et;
   tmapObjs.tr = tr;
 }
 // 지금 코스 선을 GPX 파일로 내려받기
@@ -971,6 +1016,8 @@ function bind() {
   $('#tDlg').addEventListener('click', e => { if (e.target.id === 'tDlg') closeTrailMap(); });
   $('#tMe').addEventListener('click', toggleMe);
   $('#tGpx').addEventListener('click', downloadGpx);
+  $('#tEt').addEventListener('click', () => { const x = tCur; if (x?.pid) { etFor(x.pid, x.title || x.name); toast('에브리트레일에서 코스 GPX를 받아 공유 → 짬 나면을 누르면 이 코스에 들어가요', null, null, 7000); } });
+  $('#oEt').addEventListener('click', () => { if (!edit) return; if (!places.has(edit.id)) saveDraft(); etFor(edit.id, $('#oTitle').value.trim() || edit.title); });
   $('#oTrail').addEventListener('click', e => { if (e.target.id === 'oUntrail') { delete edit.trail; drawEdit(); } });
   $('#oForm').addEventListener('submit', e => {
     e.preventDefault();

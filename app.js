@@ -1,6 +1,6 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
 import * as CFG from './config.js';
-import { startOut, showOut, isNaverShare, openNaverShare } from './out.js'; // 없는 항목이 있어도 앱이 멈추지 않게 통째로 가져옴
+import { startOut, showOut, isNaverShare, openNaverShare, openGpxShare, isEtShare, openEtShare } from './out.js'; // 없는 항목이 있어도 앱이 멈추지 않게 통째로 가져옴
 const { SUPABASE_URL, SUPABASE_KEY } = CFG, GAMEPASS_FN = CFG.GAMEPASS_FN || 'gamepass';
 
 const $ = s => document.querySelector(s);
@@ -1327,6 +1327,9 @@ $('#impGo').addEventListener('click', async () => {
 // 안드로이드 공유로 들어온 목록 (서비스워커가 잠깐 보관해 둠)
 // 공유로 들어온 텍스트: 네이버 지도 장소면 '같이 시간 나면'에 담기, 아니면 폰 게임 가져오기
 function sharedIn(text) {
+  // GPX 파일(에브리트레일·트랭글 등) → 같이 시간 나면의 걷기 코스 선으로
+  if (/<gpx[\s>]/i.test(text || '')) { if (!location.hash.startsWith('#out')) location.hash = '#out'; openGpxShare(text); return; }
+  if (isEtShare(text)) { if (!location.hash.startsWith('#out')) location.hash = '#out'; openEtShare(text); return; }
   if (isNaverShare(text)) { if (!location.hash.startsWith('#out')) location.hash = '#out'; openNaverShare(text); }
   else startImport(text);
 }
