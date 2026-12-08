@@ -61,6 +61,8 @@ function subscribe() {
       saveCache(); render();
     }).subscribe();
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !local) loadAll(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(etReturnPrompt, 400); });
+  window.addEventListener('focus', () => setTimeout(etReturnPrompt, 400));
 }
 
 /* ---------- 카카오 장소 검색 (JS SDK, 도메인 등록된 키) ---------- */
@@ -686,7 +688,16 @@ export const isEtShare = t => ET_RE.test(t || '') && !/<gpx[\s>]/i.test(t || '')
 const etSearch = name => `https://www.google.com/search?q=${encodeURIComponent('site:everytrail.co.kr ' + name)}`;
 const GPXWAIT = 'jjam-gpxwait';
 function gpxWaiting() { try { const w = JSON.parse(localStorage.getItem(GPXWAIT) || 'null'); return w && Date.now() - w.at < 40 * 60e3 && places.has(w.id) ? w.id : null; } catch (e) { return null; } }
-function etFor(id, name) { try { localStorage.setItem(GPXWAIT, JSON.stringify({ id, at: Date.now() })); } catch (e) { } window.open(etSearch(name), '_blank', 'noopener'); }
+function etFor(id, name) { try { localStorage.setItem(GPXWAIT, JSON.stringify({ id, at: Date.now(), draft: !places.has(id) })); } catch (e) { } window.open(etSearch(name), '_blank', 'noopener'); }
+// 에브리트레일에 갔다가 앱으로 돌아오면: 받은 GPX를 바로 고르는 버튼 (파일 선택 창 맨 위에 방금 받은 파일이 보여요)
+function etReturnPrompt() {
+  let w; try { w = JSON.parse(localStorage.getItem(GPXWAIT) || 'null'); } catch (e) { }
+  if (!w || Date.now() - w.at > 40 * 60e3 || Date.now() - w.at < 3000 || Date.now() - (w.shown || 0) < 60e3) return;
+  w.shown = Date.now(); try { localStorage.setItem(GPXWAIT, JSON.stringify(w)); } catch (e) { }
+  const it = places.get(w.id), name = it?.title || (edit && edit.id === w.id ? $('#oTitle').value : '');
+  if (!it && !(edit && edit.id === w.id)) return;
+  toast(`에브리트레일에서 GPX를 받았으면 ‘${name || '이 코스'}’에 넣을까요?`, '파일 고르기', () => $('#etFile').click(), 15000);
+}
 function gpxToTrack(text, fallback) {
   const g = parseGpx(text), pts = simplify(g.points, 5, 1500);
   return { points: pts, name: g.name || fallback || 'GPX', src: 'upload' };
@@ -979,6 +990,11 @@ function bind() {
   $('#tDlg').addEventListener('click', e => { if (e.target.id === 'tDlg') closeTrailMap(); });
   $('#tMe').addEventListener('click', toggleMe);
   $('#tGpx').addEventListener('click', downloadGpx);
+  $('#etFile').addEventListener('change', async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    if (f.size > 8e6) return toast('파일이 너무 커요 (8MB까지)');
+    openGpxShare(await f.text());
+  });
   $('#tEt').addEventListener('click', () => { const x = tCur; if (x?.pid) { etFor(x.pid, x.title || x.name); toast('에브리트레일에서 코스 GPX를 받아 공유 → 짬 나면을 누르면 이 코스에 들어가요', null, null, 7000); } });
   $('#oEt').addEventListener('click', () => { if (!edit) return; if (!places.has(edit.id)) saveDraft(); etFor(edit.id, $('#oTitle').value.trim() || edit.title); });
   $('#oTrail').addEventListener('click', e => { if (e.target.id === 'oUntrail') { delete edit.trail; drawEdit(); } });
