@@ -8,3 +8,6 @@ export const GAMEPASS_FN = 'hyper-endpoint';
 
 // 같이 시간 나면: 카카오 장소 검색용 JavaScript 키 (카카오 개발자 앱에 이 사이트 도메인을 등록해 둔 키라 공개돼도 괜찮아요)
 export const KAKAO_JS_KEY = '82a01e55fe3ad243c2a8cd004e4e18c5';
+
+// 모바일 게임 추천 목록(apkvision.json) 주소 — 예약 작업이 이 브랜치의 파일을 덮어써요 (앱은 읽기만)
+export const APK_URL = 'https://raw.githubusercontent.com/cywc3/jjam/apkvision/apkvision.json';

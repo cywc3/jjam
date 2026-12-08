@@ -224,12 +224,13 @@ async function loadSettings() {
   if (data) settings = { tmdb: data.tmdb_token || '', rawg: data.rawg_key || '', auto: data.auto_fill !== false, subs: data.prefs?.subs || localSubs || null };
   else settings.subs = localSubs;
   watcha = data?.prefs?.watcha || watcha; wIdx = null;
+  apk = { hidden: [], known: '', ...(data?.prefs?.apk || {}) };
 }
 // quiet: 구독 칩처럼 자주 바뀌는 저장은 알림 없이
 async function saveSettings(quiet) {
   try { localStorage.setItem('jjam-subs', JSON.stringify(settings.subs || null)); } catch (e) { }
   const row = { user_id: user.id, tmdb_token: settings.tmdb, rawg_key: settings.rawg, auto_fill: settings.auto };
-  let { error } = await sb.from('settings').upsert({ ...row, prefs: { subs: settings.subs, ...(watcha ? { watcha } : {}) } });
+  let { error } = await sb.from('settings').upsert({ ...row, prefs: { subs: settings.subs, ...(watcha ? { watcha } : {}), apk } });
   if (error && /prefs/.test(error.message)) {
     ({ error } = await sb.from('settings').upsert(row));
     if (!error && !quiet) toast('저장했어요. 구독 선택을 다른 기기와 맞추려면 SQL 한 줄이 필요해요 (README 참고)');
@@ -1106,6 +1107,7 @@ const groups = () => {
     { id: 'taste', g: 'tv', b: '내 취향', items: [{ k: 'taste', b: '지금 뜨는 것 중' }] },
     { id: 'gpg', g: 'game', b: '게임패스', items: [{ k: 'gpHot', b: '인기작' }, { k: 'gp', b: '최근 출시' }] },
     { id: 'steam', g: 'game', b: '스팀', items: [{ k: 'steamTop', b: '최다 플레이' }, { k: 'steamSell', b: '최고 판매' }] },
+    { id: 'apk', g: 'game', b: `모바일 게임${apkNewCount() ? ` <i class="nb">${apkNewCount()}</i>` : ''}`, items: [{ k: 'apk:fit', b: '나한테 맞는 것' }, { k: 'apk:all', b: '전체' }, { k: 'apk:hidden', b: '숨긴 것' }] },
     { id: 'rawg', g: 'game', b: '요즘 뜨는 게임', items: [{ k: 'games', b: '최근 6개월' }] },
     { id: 'tasteG', g: 'game', b: '내 취향', items: [{ k: 'tasteG', b: '비슷한 게임' }] },
   ];
@@ -1198,6 +1200,7 @@ const secP = {}; // 섹션별 불러오기 (한 번만, 6시간 유지)
 const SEC_LS = 'jjam-sec2:';
 try { Object.keys(localStorage).filter(k => k.startsWith('jjam-sec:')).forEach(k => localStorage.removeItem(k)); } catch (e) { }
 function loadSec(k) {
+  if (k.startsWith('apk:')) return loadApk();
   if (secP[k] && Date.now() - secP[k].t < 6 * 36e5) return secP[k].p;
   // 6시간 안에 받아 둔 목록이 브라우저에 있으면 바로 보여 줌
   if (!secP[k]) try {
@@ -1222,6 +1225,8 @@ function renderTabs() {
 function renderDiscover() {
   renderSubs(); renderTabs();
   if (!groupOf(dSec)) { dSec = groups()[0].items[0].k; loadSec(dSec).catch(() => { }); }
+  $('.dfilters').hidden = dSec.startsWith('apk:');
+  if (dSec.startsWith('apk:')) return renderApk();
   const sec = secInfo(dSec);
   if (!dData || !dData.L[sec.k] && !dData.errs[sec.k]) { $('#dLists').innerHTML = `<section class="dsec"><h2>${sec.t}<small>불러오는 중…</small></h2></section>`; return; }
   let list = dData.L[sec.k] || [];
@@ -1239,6 +1244,7 @@ function openDiscover() {
   renderDiscover();
   loadSec(dSec).catch(() => { });
   loadSec('gp').catch(() => { }); // 게임 카드의 게임패스 표시용 (하루 캐시)
+  loadApk().then(() => renderTabs()).catch(() => { }); // 모바일 게임 탭의 새 게임 수
 }
 $('#dTabs').addEventListener('click', e => {
   const gb = e.target.closest('[data-grp]'), sb_ = e.target.closest('[data-sec]');
@@ -1258,6 +1264,115 @@ async function addFromDiscover(key, list = 'mine') {
   const n = { id: newId(), title: it.title, type: type === 'game' ? 'game' : 'tv', sub: type === 'movie' ? 'movie' : type === 'tv' ? 'drama' : undefined, genres: src === 'tmdb' ? genresTmdb(it.genre_ids) : genresRawg(it.genres), time, energy, status: 'want', why, whyAuto: true, metaAuto: true, prog: '', due: '', img: it.big || it.img, ott: it.where, ref: { src, type, id }, created: Date.now(), list };
   await put(n); renderDiscover(); toast(`"${it.title.slice(0, 18)}" ${LIST_NAME[list]}에 담았어요`, '보러 가기', () => { location.hash = list === 'together' ? 'together' : ''; });
 }
+/* ---------- 모바일 게임 추천 (apkvision.json, 읽기 전용) ----------
+   목록은 예약 작업이 저장소의 apkvision 브랜치에 덮어쓰고, 앱은 읽기만 해요.
+   숨김·마지막으로 본 목록(새 게임 표시용)은 내 설정(prefs.apk)에 저장 */
+const APK_URL = CFG.APK_URL || 'https://raw.githubusercontent.com/cywc3/jjam/apkvision/apkvision.json';
+let apk = { hidden: [], known: '' }, apkData = null, apkErr = '', apkP = null, apkAt = 0, apkNew = null, apkKnownSaved = false;
+const apkF = { r2: false, kr: false, nw: false, ctl: new Set(), ty: new Set() };
+let apkSort = 'rec', apkN = 40;
+const APK_CTL = { tap: '📱 탭', mobile: '📱 모바일', pc_tap: '🖱️ PC탭', pad: '🕹️ 패드' };
+const APK_TY = { port: '포팅', official: '공식', android: '안드로이드', mod: '변조판' };
+const apkKnown = () => new Set((apk.known || '').split(',').filter(Boolean));
+try { const c = JSON.parse(localStorage.getItem('jjam-apk') || 'null'); if (c?.games) apkData = c; } catch (e) { }
+function loadApk() {
+  if (apkP && Date.now() - apkAt < 30 * 60e3) return apkP;
+  apkAt = Date.now();
+  return apkP = fetch(APK_URL, { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(d => {
+      if (!Array.isArray(d?.games)) throw new Error('형식이 달라요');
+      apkData = { updated_at: d.updated_at || '', games: d.games.filter(g => g && g.id != null && g.title) }; apkErr = '';
+      try { localStorage.setItem('jjam-apk', JSON.stringify(apkData)); } catch (e) { }
+    })
+    .catch(e => { apkErr = e.message; apkP = null; })
+    .finally(() => { if (dSec.startsWith('apk:') && !$('#discover').hidden) renderDiscover(); });
+}
+function apkNewSet() {
+  if (!apkData) return new Set();
+  const known = apkKnown(), gs = apkData.games;
+  if (known.size) return new Set(gs.filter(g => !known.has(Number(g.id).toString(36))).map(g => g.id));
+  const top = gs.reduce((m, g) => (g.added_at || '') > m ? g.added_at : m, ''); // 처음 볼 때는 가장 최근에 들어온 날 것만
+  return new Set(gs.filter(g => top && g.added_at === top).map(g => g.id));
+}
+const apkNewCount = () => apkNew ? 0 : apkNewSet().size;
+const apkFit = g => (g.rec || 0) >= 1 && g.control !== 'pad';
+function apkList() {
+  const hid = new Set(apk.hidden || []), v = dSec.split(':')[1];
+  let l = apkData.games.filter(g => v === 'hidden' ? hid.has(g.id) : !hid.has(g.id) && (v === 'all' || apkFit(g)));
+  if (apkF.r2) l = l.filter(g => g.rec === 2);
+  if (apkF.kr) l = l.filter(g => g.korean === 'yes');
+  if (apkF.nw) l = l.filter(g => apkNew?.has(g.id));
+  if (apkF.ctl.size) l = l.filter(g => apkF.ctl.has(g.control));
+  if (apkF.ty.size) l = l.filter(g => apkF.ty.has(g.type));
+  const num = x => typeof x === 'number' ? x : -1;
+  const cmp = {
+    rec: (a, b) => num(b.rec) - num(a.rec) || (b.korean === 'yes') - (a.korean === 'yes') || num(b.works_pct) - num(a.works_pct),
+    new: (a, b) => (b.added_at || '').localeCompare(a.added_at || '') || (b.date || '').localeCompare(a.date || ''),
+    rating: (a, b) => num(b.rating) - num(a.rating),
+  }[apkSort];
+  return l.sort(cmp);
+}
+function acard(g) {
+  const had = inMine(g.title), isNew = apkNew?.has(g.id), hidden = (apk.hidden || []).includes(g.id);
+  const badges = [g.rec === 2 ? '<span class="ab rec">★★ 강추</span>' : g.rec === 1 ? '<span class="ab rec">★ 추천</span>' : '',
+    g.korean === 'yes' ? '<span class="ab">🇰🇷 한국어</span>' : g.korean === 'partial' ? '<span class="ab">🇰🇷 일부</span>' : '',
+    APK_CTL[g.control] ? `<span class="ab ${g.control === 'pad' ? 'pad' : ''}">${APK_CTL[g.control]}</span>` : '',
+    APK_TY[g.type] ? `<span class="ab">${APK_TY[g.type]}</span>` : '', g.owned ? '<span class="ab own">보유</span>' : ''].join('');
+  const stat = [typeof g.works_pct === 'number' ? `작동 ${g.works_pct}%` : '', typeof g.rating === 'number' ? `★${g.rating.toFixed(1)}` : ''].filter(Boolean).join(' · ');
+  return `<div class="acard ${g.rec === 2 ? 'r2' : ''}" data-apkd="${esc(g.id)}">
+    <div class="atop">${isNew ? '<span class="anew">NEW</span>' : ''}<b class="dtitle">${esc(g.title)}</b></div>
+    <div class="abadges">${badges}</div>
+    <div class="dsub">${[g.genre, g.version, g.date && g.date.slice(5).replace('-', '/')].filter(Boolean).map(esc).join(' · ')}</div>
+    ${g.memo ? `<div class="amemo">${esc(g.memo)}</div>` : ''}${stat ? `<div class="astat">${stat}</div>` : ''}
+    <div class="abtns">${had ? '<button type="button" class="abtn" disabled>내 목록 ✓</button>' : `<button type="button" class="abtn pri" data-apkadd="${esc(g.id)}">+ 내 목록</button>`}<button type="button" class="abtn" data-apkhide="${esc(g.id)}">${hidden ? '다시 보기' : '숨기기'}</button></div>
+  </div>`;
+}
+function renderApk() {
+  const v = dSec.split(':')[1];
+  if (!apkData) { $('#dLists').innerHTML = `<section class="dsec"><h2>모바일 게임<small>${apkErr ? '' : '불러오는 중…'}</small></h2>${apkErr ? '<p class="dmsg">게임 목록을 아직 불러오지 못했어요. 잠시 후 다시 열어 주세요.</p>' : ''}</section>`; return; }
+  if (!apkNew) { apkNew = apkNewSet(); renderTabs(); }
+  if (!apkKnownSaved && user) { apkKnownSaved = true; apk.known = apkData.games.map(g => Number(g.id).toString(36)).join(','); saveSettings(true); }
+  const list = apkList(), up = apkData.updated_at ? new Date(apkData.updated_at) : null;
+  const upTxt = up && !isNaN(up) ? `목록 갱신: ${up.getMonth() + 1}/${up.getDate()} ${String(up.getHours()).padStart(2, '0')}:${String(up.getMinutes()).padStart(2, '0')}` : '';
+  const chip = (attr, val, on, label) => `<button type="button" class="achip" ${attr}="${val}" aria-pressed="${on}">${label}</button>`;
+  const ctls = (v === 'fit' ? ['tap', 'mobile', 'pc_tap'] : Object.keys(APK_CTL)).map(k => chip('data-actl', k, apkF.ctl.has(k), APK_CTL[k])).join('');
+  const sub = v === 'fit' ? '추천(★ 이상)이면서 가상 패드가 아닌 것' : v === 'hidden' ? '숨긴 게임 · "다시 보기"로 되돌려요' : '전체 목록';
+  $('#dLists').innerHTML = `<section class="dsec"><h2>모바일 게임<small>${sub} · apkvision.org 정리${upTxt ? ' · ' + upTxt : ''}</small></h2>
+    <div class="abar"><span class="aseg">${[['rec', '추천순'], ['new', '최신순'], ['rating', '평점순']].map(([k, b]) => `<button type="button" data-asort="${k}" aria-pressed="${apkSort === k}">${b}</button>`).join('')}</span>
+    ${chip('data-af', 'r2', apkF.r2, '★★만')}${chip('data-af', 'kr', apkF.kr, '🇰🇷 한국어')}${chip('data-af', 'nw', apkF.nw, `NEW${apkNew.size ? ' ' + apkNew.size : ''}`)}${ctls}${Object.keys(APK_TY).map(k => chip('data-aty', k, apkF.ty.has(k), APK_TY[k])).join('')}</div>
+    ${list.length ? `<div class="agrid">${list.slice(0, apkN).map(acard).join('')}</div>${list.length > apkN ? `<button type="button" class="btn amore" data-amore>더 보기 (${list.length - apkN}개 남음)</button>` : ''}`
+      : `<p class="dmsg">${v === 'hidden' ? '숨긴 게임이 없어요.' : '조건에 맞는 게임이 없어요.'}</p>`}</section>`;
+}
+function apkDetail(id) {
+  const g = apkData?.games.find(x => String(x.id) === String(id)); if (!g) return;
+  const rows = [['추천', g.rec === 2 ? '★★ 강력 추천' : g.rec === 1 ? '★ 추천' : '-'], ['한국어', [g.korean, g.korean_note].filter(Boolean).join(' · ')], ['조작', APK_CTL[g.control] || g.control], ['형태', APK_TY[g.type] || g.type],
+    ['장르', g.genre], ['플랫폼', g.platform], ['버전', g.version], ['게시일', g.date], ['목록에 들어온 날', g.added_at], ['작동률', typeof g.works_pct === 'number' ? g.works_pct + '%' : ''], ['평점', g.rating], ['보유', g.owned ? '예' : ''], ['메모', g.memo]]
+    .filter(([, v]) => v != null && v !== '');
+  const d = document.createElement('div'); d.className = 'adlg';
+  d.innerHTML = `<div class="adlg-in" role="dialog" aria-modal="true" aria-label="${esc(g.title)}"><h3>${esc(g.title)}</h3><dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+    <div class="abtns"><a class="abtn" href="https://www.google.com/search?q=${encodeURIComponent(g.title + ' 게임')}" target="_blank" rel="noopener">구글 검색</a><button type="button" class="abtn pri" data-aclose>닫기</button></div></div>`;
+  d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-aclose]')) d.remove(); });
+  document.body.appendChild(d);
+}
+async function apkAdd(id) {
+  const g = apkData?.games.find(x => String(x.id) === String(id)); if (!g || inMine(g.title)) return;
+  const n = { id: newId(), title: g.title, type: 'game', sub: 'mobile', genres: GENRE_VOCAB.mobile.includes(g.genre) ? [g.genre] : [], time: 2, energy: 2, status: 'want', why: g.memo || '', whyAuto: true, metaAuto: true, prog: '', due: '', img: '', ref: { src: 'apkvision', id: g.id }, src: 'apkvision', created: Date.now(), list: 'mine' };
+  await put(n); renderDiscover(); toast(`"${g.title.slice(0, 18)}" 내 목록에 담았어요`, '보러 가기', () => { location.hash = ''; });
+}
+$('#dLists').addEventListener('click', e => {
+  const t = e.target.closest('[data-apkadd],[data-apkhide],[data-asort],[data-af],[data-actl],[data-aty],[data-amore],[data-apkd]'); if (!t) return;
+  const d = t.dataset;
+  if (d.apkadd) return apkAdd(d.apkadd);
+  if (d.apkhide) { const id = Number(d.apkhide), h = new Set(apk.hidden || []); h.has(id) ? h.delete(id) : h.add(id); apk.hidden = [...h]; saveSettings(true); toast(h.has(id) ? '숨겼어요 · "숨긴 것"에서 되돌릴 수 있어요' : '다시 보이게 했어요'); }
+  else if (d.asort) { apkSort = d.asort; apkN = 40; }
+  else if (d.af) { apkF[d.af] = !apkF[d.af]; apkN = 40; }
+  else if (d.actl) { apkF.ctl.has(d.actl) ? apkF.ctl.delete(d.actl) : apkF.ctl.add(d.actl); apkN = 40; }
+  else if (d.aty) { apkF.ty.has(d.aty) ? apkF.ty.delete(d.aty) : apkF.ty.add(d.aty); apkN = 40; }
+  else if (d.amore !== undefined) apkN += 40;
+  else if (d.apkd) return apkDetail(d.apkd);
+  renderApk();
+});
+$('#dLists').addEventListener('contextmenu', e => { const c = e.target.closest('[data-apkd]'); if (c) { e.preventDefault(); apkDetail(c.dataset.apkd); } });
 let subsTimer;
 $('#subs').addEventListener('click', e => {
   const b = e.target.closest('[data-sub]'); if (!b) return;

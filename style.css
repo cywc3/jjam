@@ -376,3 +376,29 @@ body.outmode .tabs,body.outmode #addForm{display:none}
   .dgrid.games .dcard.wide{grid-column:auto}.dgrid.games .dcard.wide .dimg{aspect-ratio:16/9}
   .dgrid.games .dover{display:none}
 }
+
+/* 모바일 게임 추천 (apkvision) */
+.dtab .nb{font-style:normal;font-size:11px;font-weight:700;background:var(--hot);color:#fff;border-radius:999px;padding:1px 6px;margin-left:4px}
+.abar{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px;align-items:center}
+.aseg{display:inline-flex;border:1.5px solid var(--line);border-radius:10px;overflow:hidden;margin-right:4px}
+.aseg button{min-height:36px;padding:0 12px;border:0;background:var(--card);font-weight:600;font-size:14px;color:var(--ink)}
+.aseg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.achip{min-height:36px;padding:0 12px;border-radius:999px;border:1.5px solid var(--line);background:var(--card);font-size:14px;color:var(--ink);white-space:nowrap}
+.achip[aria-pressed=true]{background:var(--game);border-color:var(--game);color:#fff}
+.agrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;margin-top:16px}
+.acard{display:flex;flex-direction:column;gap:6px;padding:14px;border:1.5px solid var(--line);border-radius:14px;background:var(--card);cursor:pointer}
+.acard.r2{border-color:var(--hot);box-shadow:0 0 0 1px var(--hot) inset}
+.atop{display:flex;gap:6px;align-items:baseline}
+.anew{font-size:11px;font-weight:800;color:#fff;background:var(--hot);border-radius:6px;padding:1px 6px;flex:none}
+.abadges{display:flex;flex-wrap:wrap;gap:4px}
+.ab{font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--line);color:var(--ink);white-space:nowrap}
+.ab.rec{background:var(--hot);color:#fff}.ab.own{background:var(--game);color:#fff}.ab.pad{opacity:.6}
+.amemo{font-size:13px}.astat{font-size:12px;color:var(--mute)}
+.abtns{display:flex;gap:6px;margin-top:auto;padding-top:4px}
+.abtn{min-height:36px;padding:0 12px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);font-weight:700;font-size:14px;text-decoration:none;display:inline-flex;align-items:center}
+.abtn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}.abtn[disabled]{opacity:.6}
+.amore{margin:18px auto 0;display:block}
+.adlg{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.5);display:grid;place-items:center;padding:16px}
+.adlg-in{background:var(--card);color:var(--ink);border-radius:16px;padding:20px;max-width:440px;width:100%;max-height:85vh;overflow:auto}
+.adlg-in h3{margin:0 0 12px}.adlg-in dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0 0 14px;font-size:14px}.adlg-in dt{color:var(--mute)}.adlg-in dd{margin:0}
+@media(max-width:600px){.agrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.acard{padding:10px;gap:4px}.acard .dtitle{font-size:14px}.ab{font-size:11px;padding:1px 6px}.abtn{min-height:34px;padding:0 8px;font-size:13px}.abtns{flex-wrap:wrap}}
