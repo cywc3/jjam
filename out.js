@@ -605,14 +605,45 @@ function getWalk(a, b, v = []) {
   }).catch(() => { wkFlight.delete(k); return null; });
   wkFlight.set(k, pr); return pr;
 }
+// 경유지로 코스 선 만들기: 메모의 경유 문구(→, >, ~ …)를 순서대로, 앞 지점 근처에서 찾아 점을 찍고
+// 카카오 도보 경로로 이어 붙임 (한 번에 경유지 5곳까지라 구간을 나눠 호출). 고도는 없음
+function viaNames(t) {
+  const skip = new Set([tnorm(t.st), tnorm(t.en)]);
+  return [...new Set((t.via || '').split(/\s*(?:→|->|>|~|ㆍ|·|,|\(|\)|\s-\s)\s*/).map(w => w.replace(/^\d+\s*[.)]\s*/, '').trim()).filter(w => w.length >= 2 && w.length <= 20 && !skip.has(tnorm(w))))];
+}
+async function autoTrack(x) {
+  const t = x.trail; if (!x.lat) return null;
+  const names = [...viaNames(t), ...(t.en && t.en !== t.st ? [t.en] : [])];
+  if (!names.length) return null;
+  const marks = [{ name: x.name, lat: x.lat, lng: x.lng }];
+  let prev = marks[0];
+  for (const nm of names.slice(0, 14)) {
+    const r = await kSearch(nm, { at: prev, radius: 3000, sort: 'acc' }).catch(() => []);
+    // 이름이 비슷하고 앞 지점에서 가까운 곳
+    const best = r.slice(0, 6).map(y => ({ y, sc: dist(prev, y) - 800 * (likeName(nm, y.name) + likeName(y.name, nm)) })).sort((a, b) => a.sc - b.sc)[0]?.y;
+    if (!best || dist(prev, best) > 3000 || marks.some(m => dist(m, best) < 60)) continue;
+    const m = { name: nm, lat: best.lat, lng: best.lng }; marks.push(m); prev = m;
+  }
+  if (t.cy === '순환' && dist(marks.at(-1), marks[0]) > 200) marks.push({ ...marks[0] });
+  if (marks.length < 2) return null;
+  const points = [];
+  for (let i = 0; i < marks.length - 1; i += 6) { // 출발 + 경유 5 + 도착 = 7점씩, 끝점을 겹쳐서
+    const seg = marks.slice(i, i + 7); if (seg.length < 2) break;
+    const w = await getWalk(seg[0], seg.at(-1), seg.slice(1, -1));
+    const add = w?.points?.length ? w.points.map(p => [p[0], p[1], null]) : seg.map(m => [m.lng, m.lat, null]);
+    points.push(...(points.length ? add.slice(1) : add));
+  }
+  return points.length > 1 ? { points, marks: marks.map(m => [m.lng, m.lat, m.name]), src: 'auto' } : null;
+}
+
 // 코스 선(트랙): 직접 올린 GPX → 두루누비 GPX → 오픈스트리트맵 → 없음 (받은 건 기기에 기억)
-let trkCache = (() => { try { return JSON.parse(localStorage.getItem('jjam-track') || '{}'); } catch (e) { return {}; } })();
+let trkCache = (() => { try { return JSON.parse(localStorage.getItem('jjam-track2') || '{}'); } catch (e) { return {}; } })();
 const trkMem = new Map(), trkFlight = new Map();
 function saveTrk(k, v) {
   trkCache[k] = { t: Date.now(), v };
   const ks = Object.keys(trkCache).sort((x, y) => trkCache[x].t - trkCache[y].t);
   while (ks.length > 25) delete trkCache[ks.shift()];
-  for (let i = 0; i < 5; i++) { try { localStorage.setItem('jjam-track', JSON.stringify(trkCache)); break; } catch (e) { const o = Object.keys(trkCache)[0]; if (!o) break; delete trkCache[o]; } }
+  for (let i = 0; i < 5; i++) { try { localStorage.setItem('jjam-track2', JSON.stringify(trkCache)); break; } catch (e) { const o = Object.keys(trkCache)[0]; if (!o) break; delete trkCache[o]; } }
 }
 const trkKey = x => x.pid && places.get(x.pid)?.track ? 'up:' + x.pid : x.trail?.id ? 'tr:' + x.trail.id : null;
 // 지금 바로 알 수 있는 트랙 (없으면 null, 모르면 undefined)
@@ -638,12 +669,15 @@ function getTrack(x) {
     if (!tr && x.lat) { const o = await osmTrack(x.title || t.g || x.name, x, t.km).catch(() => null); if (o) tr = { points: simplify(o.points, 4), branches: (o.branches || []).slice(0, 12).map(g => simplify(g, 6, 200)), name: o.name, src: 'osm' }; }
     // 너무 먼 데서 시작하면(이름만 같은 다른 길) 버림
     if (tr && x.lat && Math.min(hav(tr.points[0], [x.lng, x.lat]), hav(tr.points.at(-1), [x.lng, x.lat])) > 3000) tr = null;
+    if (!tr && x.lat && t.via) tr = await autoTrack(x).catch(() => null);
     saveTrk(k, tr); trkFlight.delete(k);
+    const own = tr?.src === 'auto' && x.pid && places.get(x.pid);
+    if (own && !own.track) put({ ...own, track: { ...tr } }); // 만든 선은 항목에 저장 (다른 기기도 같은 선)
     const v = withStats(tr); trkMem.set(k, v); return v;
   })();
   trkFlight.set(k, pr); return pr;
 }
-const TRSRC = { gpx: '두루누비 GPX', upload: '내가 올린 GPX', osm: 'OpenStreetMap' };
+const TRSRC = { gpx: '두루누비 GPX', upload: '내가 올린 GPX', osm: 'OpenStreetMap', auto: '경유지로 만든 선(추정)' };
 // 트랙 끝을 도착지로 (순환이면 없음)
 function trackEnd(x, tr) {
   if (!tr) return undefined;
@@ -692,6 +726,7 @@ async function openTrailMap(x) {
     tmapObjs.push(new M.Polyline({ map: tmap, path: tr.points.map(p => new M.LatLng(p[1], p[0])), strokeWeight: 6, strokeColor: '#0f6e56', strokeOpacity: .9 }));
     for (const p of tr.points) bounds.extend(new M.LatLng(p[1], p[0]));
     for (const km of tr.st.kms) pin(km, String(km[2]), 'km', 2);
+    for (const m of (tr.marks || []).slice(1, -1)) { const el = document.createElement('span'); el.className = 'cvia'; el.title = m[2]; tmapObjs.push(new M.CustomOverlay({ map: tmap, position: new M.LatLng(m[1], m[0]), content: el, xAnchor: .5, yAnchor: .5, zIndex: 1 })); }
     const loop = hav(tr.points[0], tr.points.at(-1)) < 300;
     pin(tr.points[0], loop ? '출발·도착' : '출발', 'start'); if (!loop) pin(tr.points.at(-1), '도착', 'end');
     const st = tr.st;
@@ -707,7 +742,17 @@ async function openTrailMap(x) {
   }
   tmap.relayout(); tmap.setBounds(bounds, 30, 30, 30, 30);
   const nav = navFor(x, tr); $('#tNav').hidden = !nav; if (nav) $('#tNav').href = nav;
+  $('#tGpx').hidden = !tr;
   tmapObjs.tr = tr;
+}
+// 지금 코스 선을 GPX 파일로 내려받기
+function downloadGpx() {
+  const tr = tmapObjs.tr, x = tCur; if (!tr || !x) return;
+  const nm = (x.title || x.name || '코스').replace(/[<&>]/g, '');
+  const pts = tr.points.map(p => `<trkpt lat="${p[1]}" lon="${p[0]}">${p[2] != null ? `<ele>${p[2]}</ele>` : ''}</trkpt>`).join('');
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="jjam" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>${nm}</name><trkseg>${pts}</trkseg></trk></gpx>`;
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([xml], { type: 'application/gpx+xml' }));
+  a.download = nm.replace(/[\\/:*?"|]/g, '') + '.gpx'; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 function closeTrailMap() { $('#tDlg').classList.remove('on'); tCur = null; if (tWatch != null) { navigator.geolocation.clearWatch(tWatch); tWatch = null; } $('#tMe').setAttribute('aria-pressed', 'false'); }
 async function toggleMe() {
@@ -917,6 +962,7 @@ function bind() {
   $('#tClose').addEventListener('click', closeTrailMap);
   $('#tDlg').addEventListener('click', e => { if (e.target.id === 'tDlg') closeTrailMap(); });
   $('#tMe').addEventListener('click', toggleMe);
+  $('#tGpx').addEventListener('click', downloadGpx);
   $('#oTrail').addEventListener('click', e => { if (e.target.id === 'oUntrail') { delete edit.trail; drawEdit(); } });
   $('#oForm').addEventListener('submit', e => {
     e.preventDefault();
