@@ -196,14 +196,19 @@ function areaWord(a) {
 }
 const buzzQ = x => `${x.name} ${areaWord(x.jibun || x.addr)}`.trim();
 let bzCache = (() => { try { return JSON.parse(localStorage.getItem('jjam-buzz') || '{}'); } catch (e) { return {}; } })();
-const bzFlight = new Map();
-const bzGet = x => { const c = bzCache[buzzQ(x)]; return c && Date.now() - c.t < 7 * 864e5 ? c.v : null; };
+const bzFlight = new Map(), bzErr = new Map();
+const bzGet = x => { const q = buzzQ(x), c = bzCache[q]; return c && Date.now() - c.t < 7 * 864e5 ? c.v : bzErr.has(q) ? { error: bzErr.get(q) } : null; };
 function getBuzz(x) {
-  const q = buzzQ(x), c = bzGet(x); if (c) return Promise.resolve(c);
+  const q = buzzQ(x), c = bzCache[q]; if (c && Date.now() - c.t < 7 * 864e5) return Promise.resolve(c.v);
   if (bzFlight.has(q)) return bzFlight.get(q);
-  const pr = sb.functions.invoke(`${BUZZ_FN}?q=${encodeURIComponent(q)}&name=${encodeURIComponent(x.name)}`, { method: 'GET' }).then(({ data, error }) => {
+  const pr = sb.functions.invoke(`${BUZZ_FN}?q=${encodeURIComponent(q)}&name=${encodeURIComponent(x.name)}`, { method: 'GET' }).then(async ({ data, error }) => {
     bzFlight.delete(q);
-    if (error || !data || data.error) return null;
+    if (error || !data || data.error) { // 실패 이유를 화면에 보여 줌 (저장은 안 함)
+      let why = data?.error || error?.message || '응답 없음';
+      try { const st = error?.context?.status, b = await error?.context?.json?.(); why = (b?.error || b?.message || why) + (st ? ` (${st})` : ''); } catch (e) { }
+      if (/404|not found/i.test(why)) why = `Supabase에 '${BUZZ_FN}' 함수가 없어요 (${why})`;
+      bzErr.set(q, why); return { error: why };
+    }
     bzCache[q] = { t: Date.now(), v: data };
     const ks = Object.keys(bzCache); if (ks.length > 400) for (const k of ks.slice(0, 100)) delete bzCache[k];
     try { localStorage.setItem('jjam-buzz', JSON.stringify(bzCache)); } catch (e) { }
@@ -211,9 +216,10 @@ function getBuzz(x) {
   }).catch(() => { bzFlight.delete(q); return null; });
   bzFlight.set(q, pr); return pr;
 }
-const bzScore = b => b ? b.recent + 2 * b.waiting : -1;
+const bzScore = b => b && !b.error ? b.recent + 2 * b.waiting : -1;
 function buzzHtml(b) {
   if (!b) return '';
+  if (b.error) return `<small class="mute">후기 수를 못 가져왔어요: ${esc(b.error)}</small>`;
   const head = b.recent ? `🔥 최근 3달 후기 ${b.recent}${b.waiting ? ` · 웨이팅 언급 ${b.waiting}` : ''}` : '최근 3달 후기 거의 없음';
   const list = b.posts?.length ? `<ul>${b.posts.slice(0, 3).map(p => `<li><a href="${esc(safeUrl(p.url.replace(/^http:/, 'https:')) || '#')}" target="_blank" rel="noopener">${esc(p.title)}</a> <small>${esc(p.date)}${p.from ? ' · ' + esc(p.from) : ''}</small></li>`).join('')}</ul><small class="mute">다음 블로그·카페 최신 글 기준 · 협찬·체험단 글 ${b.ads}개 뺌</small>` : '';
   return `<details class="bzd${b.recent >= 10 ? ' hot' : b.recent ? '' : ' cold'}"><summary>${head}</summary>${list}</details>`;
