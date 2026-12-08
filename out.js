@@ -698,7 +698,11 @@ async function openTrailMap(x) {
     $('#tInfo').textContent = [`${(st.dist / 1000).toFixed(1)}km`, x.trail?.m ? '약 ' + dur(x.trail.m) : '', st.hasE ? `오르막 +${st.up}m · 최고 ${st.maxE}m` : '', '선: ' + (TRSRC[tr.src] || tr.src)].filter(Boolean).join(' · ');
     $('#tElev').innerHTML = elevSvg(tr.points, st, 320, 64);
   } else {
-    pin([x.lng, x.lat], '출발', 'start'); if (x.end?.lat) pin([x.end.lng, x.end.lat], '도착', 'end');
+    // 선이 없으면 도착지 이름을 찾아 출발→도착을 점선으로
+    const end = x.end !== undefined ? x.end : await trailEndOf(x).catch(() => null);
+    if (tCur !== x) return;
+    pin([x.lng, x.lat], '출발', 'start');
+    if (end?.lat) { pin([end.lng, end.lat], '도착', 'end'); tmapObjs.push(new M.Polyline({ map: tmap, path: [new M.LatLng(x.lat, x.lng), new M.LatLng(end.lat, end.lng)], strokeWeight: 4, strokeColor: '#0f6e56', strokeOpacity: .7, strokeStyle: 'shortdash' })); x.end = end; }
     $('#tInfo').textContent = '이 코스는 선 데이터가 없어요. 출발·도착만 보여요. 코스 GPX를 올리면 선으로 그려 줘요.';
   }
   tmap.relayout(); tmap.setBounds(bounds, 30, 30, 30, 30);
