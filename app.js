@@ -90,11 +90,15 @@ function weekly(it) {
 function airState(it) {
   if (it.status !== 'doing' || it.type !== 'tv' || it.sub === 'movie') return null;
   const a = isTmdbTv(it) ? air[it.ref.id] : null;
-  // 직접 요일을 정했으면 그걸 우선, 아니면 TMDB 회차 비교 → 그래도 모르면 자동 요일
-  if (it.airDays?.length) return weekly(it);
-  if (!a?.last) return weekly(it);
+  // 이미 나온 화가 남아 있으면(TMDB 회차 > 내 진도) 요일과 상관없이 '새 화'
+  if (a?.last) {
+    const me = myPos(it), season = me.season || a.last.s;
+    if (a.last.s > season) return { kind: 'newSeason', s: a.last.s };
+    if (a.last.s === season && me.ep && me.ep < a.last.e) return { kind: 'new', n: a.last.e - me.ep };
+  }
+  // 다 따라잡았으면: 직접 정한 요일 → TMDB 다음 화 → 자동 요일 순으로 다음 화 계산
+  if (it.airDays?.length || !a?.last) return weekly(it);
   const me = myPos(it), season = me.season || a.last.s;
-  if (a.last.s > season) return { kind: 'newSeason', s: a.last.s };
   if (a.last.s < season) return a.next ? { kind: 'wait', next: a.next } : null;
   if (!me.ep) return weekly(it);
   if (me.ep < a.last.e) return { kind: 'new', n: a.last.e - me.ep };
