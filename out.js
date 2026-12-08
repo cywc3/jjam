@@ -50,7 +50,7 @@ async function loadAll() {
   places.clear(); for (const r of data) if (r.data) places.set(r.id, { ...r.data, id: r.id });
   for (const p of pending) { delete p.localOnly; put(p); }
   // 예전에 경유지로 만들어 저장한 선은 지움 (정확도가 낮아 기능을 뺌)
-  for (const p of [...places.values()]) if (p.track?.src === 'auto') { const { track, ...rest } = p; put(rest); }
+  for (const p of [...places.values()]) if (p.track?.src === 'auto' || (p.track?.src === 'made' && trackStats(p.track.points).dist < 200)) { const { track, ...rest } = p; put(rest); }
   saveCache(); render();
 }
 function subscribe() {
@@ -619,6 +619,12 @@ function viaNames(t) {
   const skip = new Set([tnorm(t.st), tnorm(t.en)]);
   return [...new Set((t.via || '').split(/\s*(?:→|->|>|~|ㆍ|·|,|\(|\)|\s-\s)\s*/).map(w => w.replace(/^\d+\s*[.)]\s*/, '').trim()).filter(w => w.length >= 2 && w.length <= 20 && !skip.has(tnorm(w))))];
 }
+const VIA_TAIL = /(정상|헬기장|입구|약수터|쉼터|전망대|삼거리|사거리|갈림길|계곡|물놀이장|주차장|광장|정자|팔각정|탐방로|등산로)$/;
+function viaVariants(nm) {
+  const out = [nm], m = nm.match(VIA_TAIL);
+  if (m) { const base = nm.slice(0, -m[1].length).trim(); if (base.length >= 2) out.push(`${base} ${m[1]}`, base); }
+  return [...new Set(out)];
+}
 async function fullTrail(p) { // 예전에 담은 항목도 최신 데이터(도착 주소·경유)로 채움
   const t = { ...(p.trail || {}) };
   if (t.id) { const T = await loadTrails().catch(() => []); const d = T.find(y => y.id === t.id); if (d) { t.via ||= d.via; t.ea ||= d.ea; t.en ||= d.en; t.st ||= d.st; t.cy ||= d.cy; } }
@@ -632,18 +638,26 @@ async function madeTrack(p) {
   if (!names.length) throw new Error('메모에 경유지가 없어요');
   const marks = [{ name: t.st || x.name, lat: x.lat, lng: x.lng }];
   let prev = marks[0];
+  const missed = [];
   for (const nm of names.slice(0, 14)) {
-    const r = await kSearch(nm, { at: prev, radius: 3000, sort: 'acc' }).catch(() => []);
-    const best = r.slice(0, 6).map(y => ({ y, sc: dist(prev, y) - 800 * (likeName(nm, y.name) + likeName(y.name, nm)) })).sort((a, b) => a.sc - b.sc)[0]?.y;
-    if (!best || dist(prev, best) > 3000 || marks.some(m => dist(m, best) < 60)) continue;
+    let best = null;
+    for (const q of viaVariants(nm)) { // '장수산정상' → '장수산 정상' → '장수산' 순으로
+      const r = await kSearch(q, { at: prev, radius: 3000, sort: 'acc' }).catch(() => []);
+      best = r.slice(0, 6).filter(y => dist(prev, y) <= 3000).map(y => ({ y, sc: dist(prev, y) - 800 * (likeName(nm, y.name) + likeName(y.name, nm)) })).sort((a, b) => a.sc - b.sc)[0]?.y;
+      if (best) break;
+    }
+    if (!best) { missed.push(nm); continue; }
+    if (marks.some(m => dist(m, best) < 60)) continue;
     const m = { name: nm, lat: best.lat, lng: best.lng }; marks.push(m); prev = m;
   }
   if (t.ea) { // 도착지는 주소로 확정
     const g = await geocode(t.ea).catch(() => null);
     if (g && dist(x, g) < 20000) { const i = marks.findIndex(m => m.name === t.en); if (i > 0) marks.splice(i, 1); marks.push({ name: t.en, lat: g.lat, lng: g.lng }); }
   }
-  if (t.cy === '순환' && dist(marks.at(-1), marks[0]) > 200) marks.push({ ...marks[0] });
-  if (marks.length < 2) throw new Error('경유지 위치를 못 찾았어요');
+  const loop = t.cy === '순환' || (t.st && t.en && tnorm(t.st) === tnorm(t.en)) || (t.ea && t.ea === t.sa);
+  if (loop && dist(marks.at(-1), marks[0]) > 200) marks.push({ ...marks[0], name: t.en || marks[0].name });
+  const middle = marks.filter(m => dist(m, marks[0]) > 120 && dist(m, marks.at(-1)) > 120).length;
+  if (marks.length < 2 || middle < 1) throw new Error(`경유지 위치를 못 찾아서 선을 만들지 못했어요${missed.length ? ` (못 찾은 곳: ${missed.slice(0, 4).join(', ')})` : ''}. GPX를 올려 주세요`);
   const points = [];
   for (let i = 0; i < marks.length - 1; i += 6) { // 출발 + 경유 5 + 도착 = 7점씩, 끝점을 겹쳐서
     const seg = marks.slice(i, i + 7); if (seg.length < 2) break;
@@ -651,6 +665,9 @@ async function madeTrack(p) {
     const add = w?.points?.length ? w.points.map(q => [q[0], q[1], null]) : seg.map(m => [m.lng, m.lat, null]);
     points.push(...(points.length ? add.slice(1) : add));
   }
+  const len = points.reduce((a, q, i) => i ? a + hav(points[i - 1], q) : 0, 0);
+  if (len < 200) throw new Error('만든 선이 너무 짧아요. 경유지를 제대로 못 찾은 것 같아요');
+  if (missed.length) toast(`못 찾은 경유지는 건너뛰었어요: ${missed.slice(0, 4).join(', ')}`, null, null, 6000);
   return { points, marks: marks.map(m => [m.lng, m.lat, m.name]), src: 'made', name: p.title };
 }
 async function makeFromMemo(id, btn) {
