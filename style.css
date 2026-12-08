@@ -367,3 +367,4 @@ body.outmode .tabs,body.outmode #addForm{display:none}
 .tchip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .cthemes small{flex:none;color:var(--mute);font-size:12px;margin-left:2px}
 .dgo{display:inline-grid;place-items:center;width:20px;height:20px;margin-left:6px;border-radius:50%;border:1px solid var(--line);font:700 11px/1 system-ui;color:#4285f4;text-decoration:none;vertical-align:2px}
+.where .soon{background:transparent;border:1px dashed var(--c);color:var(--c)}

@@ -170,15 +170,29 @@ const steam = () => cached('st', 6 * 3600e3, async () => {
 
 // 작품 페이지(robots 허용)의 '보러가기' 링크 주소로 서비스 판별. 모르는 곳(시리즈온·구글플레이 등)은 대여·구매로
 const KT_HOST: [RegExp, string][] = [[/netflix\.com/, 'netflix'], [/tving\.com/, 'tving'], [/coupangplay\.com/, 'coupang'], [/wavve\.com/, 'wavve'], [/disneyplus\.com/, 'disney'], [/watcha\.com/, 'watcha'], [/tv\.apple\.com/, 'apple'], [/primevideo\.com|amazon\.com/, 'prime'], [/cgv\.co\.kr|lottecinema\.co\.kr|megabox\.co\.kr/, 'theater']];
-const kinoTitle = (id: string) => cached('kt:' + id, 12 * 3600e3, async () => {
+// 작품 페이지에 함께 오는 데이터(vodOfferItems·contentTheaters)에서 한국 OTT·극장·공개 예정일·포스터를 읽음
+const kinoTitle = (id: string) => cached('kt2:' + id, 12 * 3600e3, async () => {
   const r = await fetch(`https://kinolights.com/title/${id}`, { headers: { 'User-Agent': 'Mozilla/5.0 (personal watchlist; jjam)', 'Accept-Language': 'ko-KR' } });
   if (!r.ok) throw new Error('kinolights ' + r.status);
-  const h = await r.text(), k = new Set<string>(); let rent = false;
-  for (const m of h.matchAll(/click\.kinolights\.com\/redirect\?url=([^&"\\]+)/g)) {
-    let u = ''; try { u = decodeURIComponent(m[1]); } catch { continue; }
-    const hit = KT_HOST.find(([re]) => re.test(u)); if (hit) k.add(hit[1]); else rent = true;
+  const h = await r.text(), k = new Set<string>(), soon: { k: string; d: string }[] = []; let rent = false, theater = false;
+  const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+  for (const c of h.split('VodOfferItemOutput').slice(1)) {
+    const chunk = c.slice(0, 1200);
+    const type = (chunk.match(/monetizationType\\*":\\*"(\w+)/) || [])[1] || '';
+    const url = (chunk.match(/url\\*":\\*"(https?:[^"\\]+)/) || [])[1] || '';
+    const open = (chunk.match(/openDate\\*":\\*"(\d{4}-\d{2}-\d{2})/) || [])[1] || '';
+    const hit = KT_HOST.find(([re]) => re.test(url));
+    if (!hit || hit[1] === 'theater') { if (type) rent = true; continue; }
+    if (/buy|rent/i.test(type)) { rent = true; continue; }
+    if (open && open > today) { if (!soon.some(x => x.k === hit[1])) soon.push({ k: hit[1], d: open }); continue; }
+    k.add(hit[1]);
   }
-  return { k: [...k], rent };
+  for (const c of h.split('ContentTheaterMappingOutput').slice(1)) if (/isActive\\*":true/.test(c.slice(0, 400))) theater = true;
+  if (theater) k.add('theater');
+  // 첫 posterImage가 이 작품 포스터. 작은 크기로 받는 주소로 바꿈
+  const pm = h.match(/posterImage\\*":\{[^}]{0,200}pathUrl\\*":\\*"(https:\/\/file\.kinolights\.com\/original\/[^"\\]+)/);
+  const img = pm ? pm[1].replace('https://file.kinolights.com/original/', 'https://file-dit.kinolights.com/fit-in/384x0/original/') : '';
+  return { k: [...k], rent, soon, img };
 });
 async function kinoTitles(ids: string[]) {
   const list = [...new Set(ids.filter(x => /^\d+$/.test(x)))].slice(0, 40), out: Record<string, unknown> = {};
