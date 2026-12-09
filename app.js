@@ -1220,7 +1220,7 @@ function dcard(it, n) {
   return `<div class="dcard ${on ? '' : 'off'} ${seen?.exact ? 'seen' : ''} ${it.type === 'game' && !it.poster ? 'wide' : ''}">
     <div class="dimg ${safeUrl(it.img) ? '' : 'noimg'}" style="${safeUrl(it.img) ? `background-image:url('${safeUrl(it.img)}')${safeUrl(it.img2) ? `,url('${safeUrl(it.img2)}')` : ''}` : ''}" data-ph="${esc((it.title || '').slice(0, 14))}"><span class="drank">${esc(it.rank || n)}</span>${seen ? `<span class="dseen">${seen.exact ? '봤음' : seen.part ? '일부 시즌 봤음' : '이전 시즌 봤음'}${seen.r ? ' ★' + seen.r : ''}</span>` : ''}
       ${had ? `<button type="button" class="dadd" disabled>${hadIn?.list === 'together' ? '같이 봄 ✓' : '내 목록 ✓'}</button>` : `<span class="dadd2"><button type="button" class="dadd" data-dadd="${esc(it.src + ':' + it.type + ':' + it.id)}" data-dlist="mine">+ 내 목록</button>${it.type !== 'game' ? `<button type="button" class="dadd tog" data-dadd="${esc(it.src + ':' + it.type + ':' + it.id)}" data-dlist="together">+ 같이</button>` : ''}</span>`}</div>
-    <div class="dtitle">${esc(it.title)}<a class="dgo" href="https://www.google.com/search?q=${encodeURIComponent(it.title + ' ' + (it.year || '') + (it.type === 'game' ? ' 게임' : it.type === 'movie' ? ' 영화' : ' 드라마'))}" target="_blank" rel="noopener" title="구글에서 찾아보기" aria-label="구글에서 찾아보기">G</a></div>
+    <div class="dtitle">${esc(it.title)}<a class="dgo" href="https://www.google.com/search?q=${encodeURIComponent(it.title + ' ' + (it.year || '') + (it.type === 'game' ? ' 게임' : it.type === 'movie' ? ' 영화' : ' 드라마'))}" target="_blank" rel="noopener" title="구글에서 찾아보기" aria-label="구글에서 찾아보기">G</a>${it.type !== 'game' ? `<button type="button" class="dgo dw" data-dw="${esc(it.src + ':' + it.type + ':' + it.id)}" title="봤어요 · 별점 남기기" aria-label="봤어요 · 별점 남기기">W</button>` : ''}</div>
     <div class="dsub">${[it.year, it.kindUnknown ? '' : { tv: '시리즈', movie: '영화', game: '게임' }[it.type]].filter(Boolean).join(' · ')}</div>
     ${where}${it.overview ? `<div class="dover">${esc(it.overview)}</div>` : ''}
   </div>`;
@@ -1287,7 +1287,7 @@ $('#dTabs').addEventListener('click', e => {
   try { localStorage.setItem('jjam-dsec', dSec); localStorage.setItem('jjam-dsub', JSON.stringify(lastSub)); } catch (err) { }
   renderDiscover(); loadSec(dSec).catch(() => { });
 });
-async function addFromDiscover(key, list = 'mine') {
+async function addFromDiscover(key, list = 'mine', extra = {}) {
   const [src, type, id] = key.split(':');
   const it = Object.values(dData?.L || {}).flat().find(x => x.src === src && x.type === type && String(x.id) === id); if (!it || inMine(it.title)) return;
   let time = 2, energy = 2;
@@ -1295,7 +1295,8 @@ async function addFromDiscover(key, list = 'mine') {
   else { const g = it.genres || [], light = g.some(v => LIGHT_G.includes(v)), heavy = g.some(v => HEAVY_G.includes(v)); time = energy = light ? 1 : heavy ? 3 : 2; }
   const why = src === 'tmdb' ? firstSentence(it.desc || '') : it.overview;
   const n = { id: newId(), title: it.title, type: type === 'game' ? 'game' : 'tv', sub: type === 'movie' ? 'movie' : type === 'tv' ? 'drama' : undefined, genres: src === 'tmdb' ? genresTmdb(it.genre_ids) : genresRawg(it.genres), time, energy, status: 'want', why, whyAuto: true, metaAuto: true, prog: '', due: '', img: it.big || it.img, ott: it.where, ref: { src, type, id }, created: Date.now(), list };
-  await put(n); if (!$('#explore').hidden) renderExplore(); else renderDiscover(); toast(`"${it.title.slice(0, 18)}" ${LIST_NAME[list]}에 담았어요`, '보러 가기', () => { location.hash = list === 'together' ? 'together' : ''; });
+  Object.assign(n, extra);
+  await put(n); if (!$('#explore').hidden) renderExplore(); else renderDiscover(); if (extra.status === 'done') return n; toast(`"${it.title.slice(0, 18)}" ${LIST_NAME[list]}에 담았어요`, '보러 가기', () => { location.hash = list === 'together' ? 'together' : ''; });
 }
 /* ---------- 모바일 게임 추천 (apkvision.json, 읽기 전용) ----------
    목록은 예약 작업이 저장소의 apkvision 브랜치에 덮어쓰고, 앱은 읽기만 해요.
@@ -1536,6 +1537,38 @@ $('#explore').addEventListener('click', e => {
 $('#xNoRent').addEventListener('change', e => { xF.noRent = e.target.checked; xSave(); xLoad(); });
 $('#xNoSeen').addEventListener('change', e => { xF.noSeen = e.target.checked; xSave(); renderExplore(); });
 $('#xSort').addEventListener('change', e => { xF.sort = e.target.value; xSave(); xLoad(); });
+/* ---------- 추천 카드의 W: 봤어요 + 별점 (우리 별점 저장, 왓챠피디아에도 남기러 가기) ---------- */
+function seenDialog(key) {
+  const [src, type, id] = key.split(':');
+  const it = Object.values(dData?.L || {}).flat().find(x => x && x.src === src && x.type === type && String(x.id) === id); if (!it) return;
+  const mine = [...items.values()].find(i => norm(i.title) === norm(it.title));
+  let r = mine?.rating || 0;
+  const d = document.createElement('div'); d.className = 'adlg';
+  const draw = () => {
+    d.querySelector('.stars').innerHTML = [1, 2, 3, 4, 5].map(n => `<button type="button" class="star ${r >= n ? 'on' : r >= n - 0.5 ? 'half' : ''}" data-wstar="${n}" aria-label="${n}점">★</button>`).join('') + `<span class="mute small">${r ? r + '점' : '별점 없이도 저장돼요'}</span>`;
+  };
+  const wu = watchaUrl(it.title);
+  d.innerHTML = `<div class="adlg-in" role="dialog" aria-modal="true" aria-label="${esc(it.title)} 봤어요"><h3>${esc(it.title)}${it.year ? ` <small class="mute">${esc(it.year)}</small>` : ''}</h3>
+    <p class="mute small" style="margin:0 0 8px">봤던 작품이면 별점을 고르고 저장하세요. 내 목록의 "다 한 것"에 들어가고, 추천에는 "봤음"으로 표시돼요.</p>
+    <div class="stars"></div><p class="mute small" style="margin:4px 0 12px">같은 별을 한 번 더 누르면 반 개</p>
+    <div class="abtns"><a class="abtn" id="wPedia" href="${esc(wu)}" ${wu.startsWith('intent:') ? '' : 'target="_blank" rel="noopener"'}>왓챠피디아에도 남기기</a><button type="button" class="abtn pri" id="wSave">봤음으로 저장</button><button type="button" class="abtn" data-aclose>닫기</button></div></div>`;
+  draw();
+  d.addEventListener('click', async e => {
+    const st = e.target.closest('[data-wstar]');
+    if (st) { const n = +st.dataset.wstar; r = r === n ? n - 0.5 : n; return draw(); }
+    if (e.target.closest('#wPedia')) { try { navigator.clipboard?.writeText(it.title); toast(`"${it.title.slice(0, 16)}" 제목을 복사해 뒀어요 (검색칸에 붙여넣기)`); } catch (er) { } return; }
+    if (e.target.closest('#wSave')) {
+      const extra = { status: 'done', upd: Date.now(), ...(r ? { rating: r } : {}) };
+      if (mine) await patch(mine.id, extra);
+      else await addFromDiscover(key, 'mine', extra);
+      d.remove(); if (!$('#explore').hidden) renderExplore(); else renderDiscover();
+      return toast(`"${it.title.slice(0, 16)}" 봤음으로 저장했어요${r ? ` · ★${r}` : ''}`);
+    }
+    if (e.target === d || e.target.closest('[data-aclose]')) d.remove();
+  });
+  document.body.appendChild(d);
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-dw]'); if (b) { e.preventDefault(); e.stopPropagation(); seenDialog(b.dataset.dw); } }, true);
 function route() {
   // 같이 시간 나면 (#out): 짬 나면의 탭·빠른 추가는 숨김
   const out = location.hash.startsWith('#out');
