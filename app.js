@@ -1702,3 +1702,22 @@ async function start() {
 })();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+
+/* ---------- [진단] 앱에서 화면이 옆으로 밀릴 때, 화면보다 넓은 요소를 알려 줌 (원인 찾으면 지움) ---------- */
+if (APP) {
+  let told = false;
+  const check = () => {
+    const W = innerWidth, de = document.documentElement;
+    if (told || (scrollX < 2 && de.scrollWidth <= W + 1 && document.body.scrollWidth <= W + 1)) return;
+    const out = [];
+    for (const e of document.querySelectorAll('body *')) {
+      const r = e.getBoundingClientRect(); if (!r.width || r.right <= W + 1 + scrollX || getComputedStyle(e).position === 'fixed') continue;
+      let p = e.parentElement, inScroll = false;
+      while (p && p !== document.body) { if (/(auto|scroll|hidden|clip)/.test(getComputedStyle(p).overflowX)) { inScroll = true; break; } p = p.parentElement; }
+      if (!inScroll) out.push(`${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}${e.classList.length ? '.' + [...e.classList].join('.') : ''}(${Math.round(r.width)})`);
+    }
+    told = true;
+    toast(`[진단] 화면 ${W} · 문서 ${de.scrollWidth}/${document.body.scrollWidth} · 밀림 ${Math.round(scrollX)} · 글자 ${getComputedStyle(document.body).fontSize} · ${out.slice(0, 4).join(' ') || '없음'}`, null, null, 20000);
+  };
+  addEventListener('scroll', check, { passive: true }); setInterval(check, 3000);
+}
