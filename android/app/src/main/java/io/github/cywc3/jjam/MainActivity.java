@@ -1,0 +1,325 @@
+package io.github.cywc3.jjam;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.util.Base64;
+import android.webkit.GeolocationPermissions;
+import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * 짬 나면 안드로이드 앱: 사이트(https://cywc3.github.io/jjam/)를 그대로 띄우고,
+ * 웹에서 할 수 없는 것만 채워 줌 — 설치된 앱 목록, 앱 실행, 공유 받기, 파일 고르기, 위치 권한, 바깥 링크 열기.
+ * 화면·기능은 전부 웹에 있어서 웹을 고치면 앱도 바로 바뀜.
+ */
+public class MainActivity extends Activity {
+    static final String HOME = "https://cywc3.github.io/jjam/";
+    static final String SITE = "https://cywc3.github.io/jjam";
+    static final int REQ_FILE = 1, REQ_GEO = 2;
+
+    WebView web;
+    ValueCallback<Uri[]> fileCb;
+    GeolocationPermissions.Callback geoCb;
+    String geoOrigin;
+    volatile String pendingShare;
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        web = new WebView(this);
+        setContentView(web);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setGeolocationEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setUserAgentString(s.getUserAgentString() + " JjamApp/" + versionName());
+        WebView.setWebContentsDebuggingEnabled(true);
+        web.addJavascriptInterface(new Bridge(), "JjamApp");
+
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+                return openOutside(req.getUrl().toString());
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams params) {
+                if (fileCb != null) fileCb.onReceiveValue(null);
+                fileCb = cb;
+                try {
+                    Intent i = params.createIntent();
+                    i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+                    startActivityForResult(i, REQ_FILE);
+                } catch (ActivityNotFoundException e) {
+                    fileCb = null;
+                    return false;
+                }
+                return true;
+            }
+
+            @Override
+            public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback cb) {
+                if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                        || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+                    cb.invoke(origin, true, false);
+                } else {
+                    geoCb = cb;
+                    geoOrigin = origin;
+                    requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_GEO);
+                }
+            }
+        });
+
+        readShare(getIntent());
+        String auth = loginAuth(getIntent());
+        if (auth != null) web.loadUrl(HOME + "#" + auth);
+        else if (saved != null) web.restoreState(saved);
+        else web.loadUrl(HOME);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        String auth = loginAuth(intent);
+        if (auth != null) {
+            web.loadUrl(HOME + "#" + auth);
+            return;
+        }
+        if (readShare(intent)) {
+            web.evaluateJavascript("window.jjamTakeShared && window.jjamTakeShared()", null);
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        web.saveState(out);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (web.canGoBack()) web.goBack();
+        else super.onBackPressed();
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == REQ_FILE && fileCb != null) {
+            Uri[] r = null;
+            if (res == RESULT_OK && data != null) {
+                if (data.getClipData() != null) {
+                    int n = data.getClipData().getItemCount();
+                    r = new Uri[n];
+                    for (int i = 0; i < n; i++) r[i] = data.getClipData().getItemAt(i).getUri();
+                } else if (data.getData() != null) {
+                    r = new Uri[]{data.getData()};
+                }
+            }
+            fileCb.onReceiveValue(r);
+            fileCb = null;
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        if (req == REQ_GEO && geoCb != null) {
+            boolean ok = false;
+            for (int r : res) ok |= r == PackageManager.PERMISSION_GRANTED;
+            geoCb.invoke(geoOrigin, ok, false);
+            geoCb = null;
+        }
+    }
+
+    /** 사이트 밖 주소는 앱 안에서 열지 않고 크롬이나 해당 앱으로. 처리했으면 true */
+    boolean openOutside(String url) {
+        if (url.startsWith(SITE)) return false;
+        try {
+            if (url.startsWith("intent:")) {
+                Intent i = Intent.parseUri(url, Intent.URI_INTENT_SCHEME);
+                i.setComponent(null);
+                i.setSelector(null);
+                try {
+                    startActivity(i);
+                } catch (ActivityNotFoundException e) {
+                    String fb = i.getStringExtra("browser_fallback_url");
+                    if (fb != null) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(fb)));
+                }
+                return true;
+            }
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception e) {
+            // 열 수 있는 앱이 없으면 그냥 무시
+        }
+        return true;
+    }
+
+    /** jjam://login?a=<access_token=...> 로 들어온 로그인 정보. 아니면 null */
+    String loginAuth(Intent in) {
+        if (in == null || !Intent.ACTION_VIEW.equals(in.getAction())) return null;
+        Uri d = in.getData();
+        if (d == null || !"jjam".equals(d.getScheme()) || !"login".equals(d.getHost())) return null;
+        String a = d.getQueryParameter("a");
+        in.setAction(Intent.ACTION_MAIN);
+        return a != null && a.contains("access_token=") ? a : null;
+    }
+
+    /** 공유로 들어온 글·파일을 꺼내 웹이 가져갈 수 있게 보관. 받은 게 있으면 true */
+    boolean readShare(Intent in) {
+        if (in == null) return false;
+        String a = in.getAction();
+        if (!Intent.ACTION_SEND.equals(a) && !Intent.ACTION_SEND_MULTIPLE.equals(a)) return false;
+        StringBuilder sb = new StringBuilder();
+        String subj = in.getStringExtra(Intent.EXTRA_SUBJECT);
+        CharSequence text = in.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        if (subj != null) sb.append(subj).append('\n');
+        if (text != null) sb.append(text).append('\n');
+        List<Uri> uris = new ArrayList<>();
+        if (Intent.ACTION_SEND.equals(a)) {
+            Uri u = in.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (u != null) uris.add(u);
+        } else {
+            ArrayList<Uri> l = in.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (l != null) uris.addAll(l);
+        }
+        for (Uri u : uris) {
+            String t = readText(u);
+            if (t != null) sb.append(t).append('\n');
+        }
+        String all = sb.toString().trim();
+        // 같은 공유를 두 번 처리하지 않게 표시
+        in.setAction(Intent.ACTION_MAIN);
+        if (all.isEmpty()) return false;
+        pendingShare = all;
+        return true;
+    }
+
+    String readText(Uri u) {
+        try (InputStream is = getContentResolver().openInputStream(u)) {
+            if (is == null) return null;
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            int n, total = 0;
+            while ((n = is.read(buf)) > 0) {
+                total += n;
+                if (total > 5 * 1024 * 1024) return null; // 너무 큰 파일은 건너뜀
+                bo.write(buf, 0, n);
+            }
+            return new String(bo.toByteArray(), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    String versionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "?";
+        }
+    }
+
+    /** 웹(app.js)에서 window.JjamApp 으로 부르는 기능 */
+    class Bridge {
+        /** 홈 화면에 아이콘이 있는 앱 목록: [{pkg, name, game}] (기본 시스템 앱 제외) */
+        @JavascriptInterface
+        public String installedApps() {
+            PackageManager pm = getPackageManager();
+            Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            JSONArray out = new JSONArray();
+            Set<String> seen = new HashSet<>();
+            for (ResolveInfo r : pm.queryIntentActivities(q, 0)) {
+                ApplicationInfo ai = r.activityInfo.applicationInfo;
+                String pkg = ai.packageName;
+                if (pkg.equals(getPackageName()) || !seen.add(pkg)) continue;
+                boolean sys = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0 && (ai.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0;
+                if (sys) continue;
+                boolean game = ai.category == ApplicationInfo.CATEGORY_GAME || (ai.flags & ApplicationInfo.FLAG_IS_GAME) != 0;
+                try {
+                    JSONObject o = new JSONObject();
+                    o.put("pkg", pkg);
+                    o.put("name", String.valueOf(r.loadLabel(pm)));
+                    o.put("game", game);
+                    out.put(o);
+                } catch (Exception ignored) {
+                }
+            }
+            return out.toString();
+        }
+
+        /** 앱 아이콘을 PNG data URL로 (플레이스토어에 없는 게임의 표지용) */
+        @JavascriptInterface
+        public String appIcon(String pkg) {
+            try {
+                Drawable d = getPackageManager().getApplicationIcon(pkg);
+                int size = 192;
+                Bitmap b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+                Canvas c = new Canvas(b);
+                d.setBounds(0, 0, size, size);
+                d.draw(c);
+                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                b.compress(Bitmap.CompressFormat.PNG, 100, bo);
+                return "data:image/png;base64," + Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP);
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        /** 공유로 받은 내용을 한 번만 꺼내 감 */
+        @JavascriptInterface
+        public String takeShared() {
+            String s = pendingShare;
+            pendingShare = null;
+            return s;
+        }
+
+        @JavascriptInterface
+        public boolean launch(String pkg) {
+            Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+            if (i == null) return false;
+            runOnUiThread(() -> startActivity(i));
+            return true;
+        }
+
+        @JavascriptInterface
+        public void openExternal(String url) {
+            runOnUiThread(() -> openOutside(url));
+        }
+
+        @JavascriptInterface
+        public String version() {
+            return versionName() + " (Android " + Build.VERSION.RELEASE + ")";
+        }
+    }
+}

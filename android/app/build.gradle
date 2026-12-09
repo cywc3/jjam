@@ -1,0 +1,40 @@
+plugins { id 'com.android.application' }
+
+// 서명 키: GitHub 저장소 Secrets(ANDROID_KEYSTORE_B64 등)에서 빌드할 때만 꺼내 씀. 저장소에는 키를 넣지 않음
+def ks = System.getenv('KEYSTORE_FILE')
+
+android {
+    namespace 'io.github.cywc3.jjam'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'io.github.cywc3.jjam'
+        minSdk 26
+        targetSdk 34
+        versionCode((System.getenv('VERSION_CODE') ?: '1') as int)
+        versionName System.getenv('VERSION_NAME') ?: '1.0'
+    }
+    signingConfigs {
+        release {
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias System.getenv('KEY_ALIAS') ?: 'jjam'
+                keyPassword System.getenv('KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig ks ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
