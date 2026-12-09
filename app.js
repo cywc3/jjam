@@ -1688,7 +1688,10 @@ async function start() {
     let error;
     $('#loginMsg').textContent = '확인 중…';
     const m = raw.match(/[?&]token=([^&\s]+)/), ty = (raw.match(/[?&]type=([a-z_]+)/) || [])[1];
-    if (m) ({ error } = await sb.auth.verifyOtp({ token_hash: decodeURIComponent(m[1]), type: ty === 'signup' ? 'signup' : 'magiclink' })); // 메일의 로그인 링크 주소를 붙여 넣은 경우
+    if (m) { // 메일의 로그인 링크 주소를 붙여 넣은 경우 (종류 이름이 버전마다 달라서 차례로 시도)
+      const th = decodeURIComponent(m[1]);
+      for (const type of [ty === 'signup' ? 'signup' : 'magiclink', 'email']) { ({ error } = await sb.auth.verifyOtp({ token_hash: th, type })); if (!error) break; }
+    }
     else {
       const token = raw.replace(/\D/g, '');
       if (!email || token.length < 6) return $('#loginMsg').textContent = '메일의 Sign in 링크 주소를 붙여 넣거나 숫자 코드를 넣어 주세요.';
