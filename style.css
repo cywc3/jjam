@@ -394,7 +394,7 @@ body.outmode .tabs,body.outmode #addForm{display:none}
 .anew{font-size:11px;font-weight:800;color:#fff;background:var(--hot);border-radius:6px;padding:1px 6px;flex:none}
 .abadges{display:flex;flex-wrap:wrap;gap:4px}
 .ab{font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--line);color:var(--ink);white-space:nowrap}
-.ab.rec{background:var(--hot);color:#fff}.ab.own{background:var(--game);color:#fff}.ab.pad{opacity:.6}
+.ab.rec{background:var(--hot);color:#fff}.ab.done{background:var(--mute);color:#fff}.ab.own{background:var(--game);color:#fff}.ab.pad{opacity:.6}
 .amemo{font-size:13px}.astat{font-size:12px;color:var(--mute)}
 .abtns{display:flex;gap:6px;margin-top:auto;padding-top:4px}
 .abtn{min-height:36px;padding:0 12px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);font-weight:700;font-size:14px;text-decoration:none;display:inline-flex;align-items:center}

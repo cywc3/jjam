@@ -1298,7 +1298,7 @@ const apkNewCount = () => apkNew ? 0 : apkNewSet().size;
 const apkFit = g => (g.rec || 0) >= 1 && g.control !== 'pad';
 function apkList() {
   const hid = new Set(apk.hidden || []), v = dSec.split(':')[1];
-  let l = apkData.games.filter(g => v === 'hidden' ? hid.has(g.id) : !hid.has(g.id) && (v === 'all' || apkFit(g)));
+  let l = apkData.games.filter(g => v === 'hidden' ? hid.has(g.id) : !hid.has(g.id) && (v === 'all' || apkFit(g)) && !(m => m && m.status !== 'done')(myApk(g)));
   if (apkF.r2) l = l.filter(g => g.rec === 2);
   if (apkF.kr) l = l.filter(g => g.korean === 'yes');
   if (apkF.nw) l = l.filter(g => apkNew?.has(g.id));
@@ -1316,19 +1316,32 @@ function apkList() {
 const apkOk = u => typeof u === 'string' && /^https:\/\/apkvision\.org\//.test(u) ? u : '';
 const apkImg = g => esc(apkOk(g.img));
 const apkPage = g => apkOk(g.url) || 'https://www.google.com/search?q=' + encodeURIComponent('site:apkvision.org ' + g.title);
+// 설치한 앱 이름·내 목록 항목과 apkvision 게임 맞추기 (대소문자·기호·MOD 같은 말 무시)
+const apkNorm = t => String(t || '').toLowerCase().replace(/\((mod|apk|full|premium|unlocked|port|beta|netflix)[^)]*\)/g, ' ')
+  .replace(/\b(mod|apk|mobile|netflix|edition|full|premium|unlocked|port|android)\b/g, ' ').replace(/[^a-z0-9가-힣]/g, '');
+function apkMatch(name) {
+  const n = apkNorm(name); if (!apkData || n.length < 3) return null;
+  return apkData.games.find(g => apkNorm(g.title) === n) || apkData.games.find(g => g.title.includes(':') && apkNorm(g.title.split(':')[0]) === n && n.length >= 5) || null;
+}
+// 이 apkvision 게임이 내 목록 어디에 있나 (apkvision 번호 → 같은 이름의 모바일 게임 순)
+function myApk(g) {
+  const all = [...items.values()];
+  return all.find(i => i.ref?.src === 'apkvision' && String(i.ref.id) === String(g.id))
+    || all.find(i => i.type === 'game' && (i.sub === 'mobile' || kindOf(i) === 'mobile') && apkNorm(i.title) === apkNorm(g.title)) || null;
+}
 function acard(g) {
-  const had = inMine(g.title), isNew = apkNew?.has(g.id), hidden = (apk.hidden || []).includes(g.id);
+  const mine = myApk(g), done = mine?.status === 'done', isNew = apkNew?.has(g.id), hidden = (apk.hidden || []).includes(g.id);
   const badges = [g.rec === 2 ? '<span class="ab rec">★★ 강추</span>' : g.rec === 1 ? '<span class="ab rec">★ 추천</span>' : '',
     g.korean === 'yes' ? '<span class="ab">🇰🇷 한국어</span>' : g.korean === 'partial' ? '<span class="ab">🇰🇷 일부</span>' : '',
     APK_CTL[g.control] ? `<span class="ab ${g.control === 'pad' ? 'pad' : ''}">${APK_CTL[g.control]}</span>` : '',
-    APK_TY[g.type] ? `<span class="ab">${APK_TY[g.type]}</span>` : '', g.owned ? '<span class="ab own">보유</span>' : ''].join('');
+    APK_TY[g.type] ? `<span class="ab">${APK_TY[g.type]}</span>` : '', g.owned ? '<span class="ab own">보유</span>' : '', done ? '<span class="ab done">다 했음</span>' : ''].join('');
   const stat = [typeof g.works_pct === 'number' ? `작동 ${g.works_pct}%` : '', typeof g.rating === 'number' ? `★${g.rating.toFixed(1)}` : ''].filter(Boolean).join(' · ');
   return `<div class="acard ${g.rec === 2 ? 'r2' : ''}" data-apkd="${esc(g.id)}">
     <div class="atop">${apkImg(g) ? `<img class="aico" src="${apkImg(g)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<div>${isNew ? '<span class="anew">NEW</span> ' : ''}<b class="dtitle">${esc(g.title)}</b></div></div>
     <div class="abadges">${badges}</div>
     <div class="dsub">${[g.genre, g.version, g.date && g.date.slice(5).replace('-', '/')].filter(Boolean).map(esc).join(' · ')}</div>
     ${g.memo ? `<div class="amemo">${esc(g.memo)}</div>` : ''}${stat ? `<div class="astat">${stat}</div>` : ''}
-    <div class="abtns">${had ? '<button type="button" class="abtn" disabled>내 목록 ✓</button>' : `<button type="button" class="abtn pri" data-apkadd="${esc(g.id)}">+ 내 목록</button>`}<a class="abtn" href="${esc(apkPage(g))}" target="_blank" rel="noopener noreferrer">apkvision</a><button type="button" class="abtn" data-apkhide="${esc(g.id)}">${hidden ? '다시 보기' : '숨기기'}</button></div>
+    <div class="abtns">${mine && !done ? '<button type="button" class="abtn" disabled>내 목록 ✓</button>' : `<button type="button" class="abtn pri" data-apkadd="${esc(g.id)}">${done ? '+ 다시 담기' : '+ 내 목록'}</button>`}<a class="abtn" href="${esc(apkPage(g))}" target="_blank" rel="noopener noreferrer">apkvision</a><button type="button" class="abtn" data-apkhide="${esc(g.id)}">${hidden ? '다시 보기' : '숨기기'}</button></div>
   </div>`;
 }
 function renderApk() {
@@ -1359,8 +1372,13 @@ function apkDetail(id) {
   document.body.appendChild(d);
 }
 async function apkAdd(id) {
-  const g = apkData?.games.find(x => String(x.id) === String(id)); if (!g || inMine(g.title)) return;
-  const n = { id: newId(), title: g.title, type: 'game', sub: 'mobile', genres: GENRE_VOCAB.mobile.includes(g.genre) ? [g.genre] : [], time: 2, energy: 2, status: 'want', why: g.memo || '', whyAuto: true, metaAuto: true, prog: '', due: '', img: '', ref: { src: 'apkvision', id: g.id }, src: 'apkvision', created: Date.now(), list: 'mine' };
+  const g = apkData?.games.find(x => String(x.id) === String(id)); if (!g) return;
+  const m = myApk(g), ref = { ...(m?.ref || {}), src: 'apkvision', id: g.id };
+  if (m) { // 이미 담긴 게임(설치해서 들어온 것 포함)이면 합치기, 다 했음이면 다시 하고 싶은 것으로
+    await patch(m.id, { ref, status: m.status === 'done' ? 'want' : m.status, img: m.img || apkOk(g.img), upd: Date.now() });
+    renderDiscover(); return toast(m.status === 'done' ? `"${g.title.slice(0, 18)}" 다시 담았어요` : `"${g.title.slice(0, 18)}" 내 목록과 합쳤어요`);
+  }
+  const n = { id: newId(), title: g.title, type: 'game', sub: 'mobile', genres: GENRE_VOCAB.mobile.includes(g.genre) ? [g.genre] : [], time: 2, energy: 2, status: 'want', why: g.memo || '', whyAuto: true, metaAuto: true, prog: '', due: '', img: apkOk(g.img), ref: { src: 'apkvision', id: g.id }, src: 'apkvision', created: Date.now(), list: 'mine' };
   await put(n); renderDiscover(); toast(`"${g.title.slice(0, 18)}" 내 목록에 담았어요`, '보러 가기', () => { location.hash = ''; });
 }
 $('#dLists').addEventListener('click', e => {
@@ -1485,11 +1503,12 @@ async function startImport(text) {
   const pkgs = [...found.keys()];
   imp = { rows: pkgs.map(pkg => ({ pkg, name: found.get(pkg) || pkg, icon: '', cat: '', game: false, pick: false })), gamesOnly: true };
   $('#impMsg').textContent = `앱 ${pkgs.length}개를 찾았어요. 플레이스토어에서 정보 찾는 중…`; renderImport();
-  const info = await lookupPlay(pkgs), mine = minePkgs();
+  const info = await lookupPlay(pkgs), mine = minePkgs(); await loadApk().catch(() => { });
   for (const r of imp.rows) {
     const x = info[r.pkg];
     if (x) { r.name = x.name || r.name; r.icon = safeUrl(x.icon) ? x.icon : ''; r.cat = x.cat || ''; }
-    r.game = /^GAME/.test(r.cat); r.known = !!x; r.had = mine.has(r.pkg); r.pick = r.game && !r.had;
+    r.apk = apkMatch(r.name); if (r.apk && !r.icon) r.icon = apkOk(r.apk.img);
+    r.game = /^GAME/.test(r.cat) || !!r.apk; r.known = !!x || !!r.apk; r.had = mine.has(r.pkg); r.pick = r.game && !r.had;
   }
   imp.rows.sort((a, b) => (b.game - a.game) || (a.had - b.had) || a.name.localeCompare(b.name, 'ko'));
   const gone = [...mine.values()].filter(i => !found.has(i.pkg) && i.status !== 'done');
@@ -1502,7 +1521,7 @@ function renderImport() {
   const rows = imp.rows.filter(r => !imp.gamesOnly || r.game || !r.known || r.pick);
   $('#impList').innerHTML = rows.map(r => `<label class="irow ${r.had ? 'had' : ''}"><input type="checkbox" data-ipkg="${esc(r.pkg)}" ${r.pick ? 'checked' : ''} ${r.had ? 'disabled' : ''}>
     ${r.icon ? `<img src="${esc(r.icon)}" alt="">` : '<span class="noicon"></span>'}
-    <span class="it">${r.known ? `<b>${esc(r.name)}</b>` : `<input class="iname" data-iname="${esc(r.pkg)}" value="${esc(r.name)}" aria-label="이름">`}<small>${r.had ? '이미 담음' : r.game ? (PLAY_G[r.cat] || '게임') : r.known ? '게임 아님' : '플레이스토어에 없음'} · ${esc(r.pkg)}</small></span></label>`).join('');
+    <span class="it">${r.known ? `<b>${esc(r.name)}</b>` : `<input class="iname" data-iname="${esc(r.pkg)}" value="${esc(r.name)}" aria-label="이름">`}<small>${r.had ? '이미 담음' : r.apk ? 'apkvision 게임' : r.game ? (PLAY_G[r.cat] || '게임') : r.known ? '게임 아님' : '플레이스토어에 없음'} · ${esc(r.pkg)}</small></span></label>`).join('');
   const n = imp.rows.filter(r => r.pick).length;
   $('#impGo').textContent = n ? `선택한 ${n}개 담기` : '담을 게임을 골라 주세요'; $('#impGo').disabled = !n;
   $('#impGone').hidden = !imp.gone?.length;
@@ -1523,7 +1542,12 @@ $('#impList').addEventListener('change', e => { const c = e.target.closest('[dat
 $('#impGone').addEventListener('click', async e => { if (e.target.id !== 'impDone' || !imp) return; for (const i of imp.gone) await patch(i.id, { status: 'done' }); toast(`${imp.gone.length}개를 다 했음으로 옮겼어요`); imp.gone = []; renderImport(); });
 $('#impGo').addEventListener('click', async () => {
   if (!imp) return; const pick = imp.rows.filter(r => r.pick && !r.had); let k = 0;
-  for (const r of pick) await put({ id: newId(), title: r.name, type: 'game', sub: 'mobile', pkg: r.pkg, img: r.icon, genres: PLAY_G[r.cat] ? [PLAY_G[r.cat]] : [], status: 'want', why: '내 폰에 설치된 게임', whyAuto: true, metaAuto: true, time: 1, energy: 1, prog: '', due: '', created: Date.now() - k++ });
+  for (const r of pick) {
+    const prev = r.apk && myApk(r.apk); // 추천에서 먼저 담아 둔 apkvision 게임이면 그 항목에 설치 정보만 붙이기
+    if (prev && !prev.pkg) { await patch(prev.id, { pkg: r.pkg, img: prev.img || r.icon, status: prev.status === 'done' ? 'want' : prev.status, ref: { ...(prev.ref || {}), src: 'apkvision', id: r.apk.id }, upd: Date.now() }); continue; }
+    const ag = r.apk;
+    await put({ id: newId(), title: r.name, type: 'game', sub: 'mobile', pkg: r.pkg, img: r.icon, genres: PLAY_G[r.cat] ? [PLAY_G[r.cat]] : ag && GENRE_VOCAB.mobile.includes(ag.genre) ? [ag.genre] : [], status: 'want', why: '내 폰에 설치된 게임', whyAuto: true, metaAuto: true, time: 1, energy: 1, prog: '', due: '', created: Date.now() - k++, ...(ag ? { ref: { src: 'apkvision', id: ag.id }, src: 'apkvision' } : {}) });
+  }
   $('#impDlg').classList.remove('on'); toast(`모바일 게임 ${pick.length}개를 담았어요`);
 });
 // 안드로이드 공유로 들어온 목록 (서비스워커가 잠깐 보관해 둠)
