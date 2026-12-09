@@ -982,7 +982,7 @@ async function drawMap() {
     el.style.setProperty('--c', p.kind === 'stop' ? C.c || '#062a1c' : '#062a1c');
     el.textContent = p.kind === 'start' ? '출발' : p.kind === 'end' ? '도착' : String(p.n + 1);
     el.title = p.kind === 'end' ? p.name + ' (도착)' : p.title || p.name;
-    if (p.kind !== 'start') el.addEventListener('click', () => document.querySelectorAll('#cOut .stop')[p.n]?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+    if (p.kind !== 'start') el.addEventListener('click', () => { const s = document.querySelectorAll('#cOut .stop')[p.n]; if (s) { const r = s.getBoundingClientRect(); window.scrollTo({ top: scrollY + r.top - (innerHeight - r.height) / 2, left: 0, behavior: 'smooth' }); } });
     cmapObjs.push(new M.CustomOverlay({ map: cmap, position: LL(p), content: el, yAnchor: .5, xAnchor: .5, zIndex: p.kind === 'stop' ? 3 : 2 }));
   });
   cmap.relayout();

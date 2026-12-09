@@ -286,7 +286,7 @@ body.outmode .tabs,body.outmode #addForm{display:none}
 .leg::before{content:"";position:absolute;left:46px;top:0;bottom:0;border-left:3px dotted rgba(6,42,28,.45)}
 .cacts{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;align-items:center}
 .ohero .btn{background:rgba(255,255,255,.8);border-color:transparent;color:#062a1c}.ohero .btn.pri{background:#062a1c;color:#fff}
-@media(max-width:600px){.stop{grid-template-columns:1fr;gap:4px;padding:12px 14px}.stop .when{display:flex;gap:8px;align-items:baseline}.leg{padding-left:24px}.leg::before{left:8px}}
+@media(max-width:600px){.stop{grid-template-columns:minmax(0,1fr);gap:4px;padding:12px 14px}.stop .when{display:flex;gap:8px;align-items:baseline}.leg{padding-left:24px}.leg::before{left:8px}}
 
 /* 장소 카드 */
 .ogrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px;margin-top:18px}
