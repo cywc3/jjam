@@ -1295,7 +1295,7 @@ async function addFromDiscover(key, list = 'mine') {
   else { const g = it.genres || [], light = g.some(v => LIGHT_G.includes(v)), heavy = g.some(v => HEAVY_G.includes(v)); time = energy = light ? 1 : heavy ? 3 : 2; }
   const why = src === 'tmdb' ? firstSentence(it.desc || '') : it.overview;
   const n = { id: newId(), title: it.title, type: type === 'game' ? 'game' : 'tv', sub: type === 'movie' ? 'movie' : type === 'tv' ? 'drama' : undefined, genres: src === 'tmdb' ? genresTmdb(it.genre_ids) : genresRawg(it.genres), time, energy, status: 'want', why, whyAuto: true, metaAuto: true, prog: '', due: '', img: it.big || it.img, ott: it.where, ref: { src, type, id }, created: Date.now(), list };
-  await put(n); renderDiscover(); toast(`"${it.title.slice(0, 18)}" ${LIST_NAME[list]}에 담았어요`, '보러 가기', () => { location.hash = list === 'together' ? 'together' : ''; });
+  await put(n); if (!$('#explore').hidden) renderExplore(); else renderDiscover(); toast(`"${it.title.slice(0, 18)}" ${LIST_NAME[list]}에 담았어요`, '보러 가기', () => { location.hash = list === 'together' ? 'together' : ''; });
 }
 /* ---------- 모바일 게임 추천 (apkvision.json, 읽기 전용) ----------
    목록은 예약 작업이 저장소의 apkvision 브랜치에 덮어쓰고, 앱은 읽기만 해요.
@@ -1452,6 +1452,90 @@ $('#wFile').addEventListener('change', async e => {
 });
 $('#wClear').addEventListener('click', async () => { watcha = null; wIdx = null; await saveSettings(true); syncWatchaNote(); toast('왓챠피디아 백업을 지웠어요'); if (dData) renderDiscover(); });
 document.addEventListener('click', e => { const b = e.target.closest('[data-dadd]'); if (b && !b.disabled) addFromDiscover(b.dataset.dadd, b.dataset.dlist || 'mine'); });
+/* ---------- 탐색: TMDB 조건 검색 (OTT · 종류 · 한국/외국 · 장르 · 구매/대여 제외 · 본 작품 제외 · 정렬) ---------- */
+// 장르 하나를 영화/시리즈 TMDB 장르 번호로 (시리즈에 없는 장르는 null)
+const XGEN = [['액션', 28, 10759], ['모험', 12, 10759], ['코미디', 35, 35], ['범죄', 80, 80], ['드라마', 18, 18], ['로맨스', 10749, null], ['스릴러', 53, null], ['미스터리', 9648, 9648],
+  ['공포', 27, null], ['SF', 878, 10765], ['판타지', 14, 10765], ['가족', 10751, 10751], ['역사', 36, null], ['전쟁', 10752, 10768], ['음악', 10402, null]];
+const XKIND = [['all', '전체'], ['movie', '영화'], ['tv', '시리즈'], ['ani', '애니메이션'], ['variety', '예능'], ['docu', '다큐']];
+const xF = (() => { const d = { ott: [], kind: 'all', origin: 'all', gen: [], noRent: true, noSeen: false, sort: 'pop' }; try { return { ...d, ...JSON.parse(localStorage.getItem('jjam-xf') || '{}') }; } catch (e) { return d; } })();
+let xPage = 1, xSeq = 0, xMore = false;
+const xSave = () => { try { localStorage.setItem('jjam-xf', JSON.stringify(xF)); } catch (e) { } };
+function xChips() {
+  const chip = (attr, v, on, label, c) => `<button type="button" class="xchip" ${attr}="${esc(v)}" aria-pressed="${on}">${c ? `<i style="--c:${c}"></i>` : ''}${label}</button>`;
+  $('#xOtt').dataset.label = 'OTT'; $('#xKind').dataset.label = '종류'; $('#xOrigin').dataset.label = '나라'; $('#xGen').dataset.label = '장르';
+  $('#xOtt').innerHTML = chip('data-xott', 'all', !xF.ott.length, '전체') + OTT.filter(o => !o.game).map(o => chip('data-xott', o.k, xF.ott.includes(o.k), o.name, o.c)).join('');
+  $('#xKind').innerHTML = XKIND.map(([k, b]) => chip('data-xkind', k, xF.kind === k, b)).join('');
+  $('#xOrigin').innerHTML = [['all', '전체'], ['ko', '한국'], ['foreign', '외국']].map(([k, b]) => chip('data-xorg', k, xF.origin === k, b)).join('');
+  $('#xGen').innerHTML = chip('data-xgen', 'all', !xF.gen.length, '아무거나') + XGEN.map(([g]) => chip('data-xgen', g, xF.gen.includes(g), g)).join('');
+  $('#xNoRent').checked = xF.noRent; $('#xNoSeen').checked = xF.noSeen; $('#xSort').value = xF.sort;
+}
+// 종류 → 부를 TMDB 목록들 [type, 추가 장르 조건]
+function xQueries() {
+  const k = xF.kind;
+  if (k === 'movie') return [['movie', '']]; if (k === 'tv') return [['tv', '']];
+  if (k === 'ani') return [['tv', '16'], ['movie', '16']];
+  if (k === 'variety') return [['tv', '10764|10767']];
+  if (k === 'docu') return [['tv', '99'], ['movie', '99']];
+  return [['tv', ''], ['movie', '']];
+}
+async function xFetch(page) {
+  await loadProviders();
+  const ids = (xF.ott.length ? xF.ott : OTT.filter(o => !o.game).map(o => o.k)).flatMap(k => [...(provIds[k] || [])]);
+  if (!ids.length) throw new Error('TMDB 한국 데이터에 고른 OTT 정보가 없어요');
+  const today = ymd(new Date());
+  const runs = xQueries().map(async ([type, kindG]) => {
+    let gen = '';
+    if (xF.gen.length) { const g = [...new Set(xF.gen.map(n => XGEN.find(x => x[0] === n)?.[type === 'movie' ? 1 : 2]).filter(Boolean))]; if (!g.length) return []; gen = g.join('|'); }
+    const dateK = type === 'movie' ? 'primary_release_date' : 'first_air_date';
+    const sort = xF.sort === 'new' ? `${dateK}.desc&${dateK}.lte=${today}` : xF.sort === 'rate' ? `vote_average.desc&vote_count.gte=${xF.origin === 'ko' ? 20 : 150}` : 'popularity.desc';
+    const q = [`language=ko-KR&watch_region=KR&with_watch_providers=${ids.join('|')}`, `with_watch_monetization_types=${xF.noRent ? 'flatrate|free|ads' : 'flatrate|free|ads|rent|buy'}`, `sort_by=${sort}`, `page=${page}`,
+      kindG ? `with_genres=${kindG}${gen ? ',' + gen : ''}` : gen ? `with_genres=${gen}` : '', xF.origin === 'ko' ? 'with_original_language=ko' : '', xF.kind === 'all' || xF.kind === 'movie' || xF.kind === 'tv' ? 'without_genres=10763' : ''].filter(Boolean).join('&');
+    const r = await tmdb(`/discover/${type}?${q}`);
+    return { type, total: r.total_pages || 1, list: (r.results || []).map(x => ({ ...x, _t: type })) };
+  });
+  const res = (await Promise.all(runs)).filter(x => x && x.list);
+  xMore = res.some(r => r.total > page);
+  let all = res.flatMap(r => r.list);
+  if (xF.origin === 'foreign') all = all.filter(x => x.original_language !== 'ko');
+  if (xF.sort === 'new') all.sort((a, b) => (b.release_date || b.first_air_date || '').localeCompare(a.release_date || a.first_air_date || ''));
+  else all.sort((a, b) => xF.sort === 'rate' ? (b.vote_average || 0) - (a.vote_average || 0) : (b.popularity || 0) - (a.popularity || 0));
+  return withWhere(all.map(x => tmdbItem(x, x._t)));
+}
+async function xLoad(more) {
+  const my = ++xSeq;
+  if (!dData) dData = { L: {}, errs: {}, pending: new Set() };
+  if (!more) { xPage = 1; dData.L.explore = null; renderExplore(); } else xPage++;
+  try {
+    const r = await xFetch(xPage); if (my !== xSeq) return;
+    const seen = new Set((more ? dData.L.explore || [] : []).map(i => i.type + i.id));
+    dData.L.explore = [...(more ? dData.L.explore || [] : []), ...r.filter(i => !seen.has(i.type + i.id))]; dData.errs.explore = null;
+  } catch (e) { if (my !== xSeq) return; dData.errs.explore = e.message; if (!more) dData.L.explore = []; }
+  renderExplore();
+}
+function renderExplore() {
+  const L = dData?.L.explore, err = dData?.errs.explore;
+  if (!L) { $('#xLists').innerHTML = `<section class="dsec"><h2>작품 목록<small>찾는 중…</small></h2></section>`; return; }
+  let list = L;
+  if (xF.noSeen) list = list.filter(i => !seenOf(i.title)?.exact);
+  const kindLbl = XKIND.find(x => x[0] === xF.kind)?.[1];
+  const sub = [xF.ott.length ? xF.ott.map(k => OTTK[k].name).join('·') : '모든 OTT', kindLbl !== '전체' ? kindLbl : '', xF.origin === 'ko' ? '한국' : xF.origin === 'foreign' ? '외국' : '', xF.gen.join('·'), { pop: '인기순', new: '최신순', rate: '평점순' }[xF.sort]].filter(Boolean).join(' · ');
+  $('#xLists').innerHTML = `<section class="dsec"><h2>작품 목록<small>${esc(sub)}</small></h2>${list.length ? `<div class="dgrid">${list.map((it, i) => dcard(it, i + 1)).join('')}</div>` : `<p class="dmsg">${esc(err || '조건에 맞는 작품이 없어요. 조건을 줄여 보세요.')}</p>`}
+    ${xMore && L.length ? '<button type="button" class="btn amore" id="xMoreBtn">더 보기</button>' : ''}</section>`;
+}
+function openExplore() { xChips(); if (!dData?.L.explore) xLoad(); else renderExplore(); }
+$('#explore').addEventListener('click', e => {
+  const b = e.target.closest('[data-xott],[data-xkind],[data-xorg],[data-xgen],#xMoreBtn'); if (!b) return;
+  if (b.id === 'xMoreBtn') { b.disabled = true; b.textContent = '불러오는 중…'; return xLoad(true); }
+  const d = b.dataset;
+  if (d.xott) xF.ott = d.xott === 'all' ? [] : xF.ott.includes(d.xott) ? xF.ott.filter(k => k !== d.xott) : [...xF.ott, d.xott];
+  else if (d.xkind) xF.kind = d.xkind;
+  else if (d.xorg) xF.origin = d.xorg;
+  else if (d.xgen) xF.gen = d.xgen === 'all' ? [] : xF.gen.includes(d.xgen) ? xF.gen.filter(g => g !== d.xgen) : [...xF.gen, d.xgen];
+  xSave(); xChips(); xLoad();
+});
+$('#xNoRent').addEventListener('change', e => { xF.noRent = e.target.checked; xSave(); xLoad(); });
+$('#xNoSeen').addEventListener('change', e => { xF.noSeen = e.target.checked; xSave(); renderExplore(); });
+$('#xSort').addEventListener('change', e => { xF.sort = e.target.value; xSave(); xLoad(); });
 function route() {
   // 같이 시간 나면 (#out): 짬 나면의 탭·빠른 추가는 숨김
   const out = location.hash.startsWith('#out');
@@ -1459,13 +1543,14 @@ function route() {
   document.querySelectorAll('.modes a').forEach(a => a.toggleAttribute('aria-current', a.dataset.mode === (out ? 'out' : 'jjam')));
   document.querySelector('.modes a[aria-current]')?.setAttribute('aria-current', 'page');
   document.title = out ? '같이 시간 나면' : '짬 나면';
-  if (out) { $('#mine').hidden = true; $('#discover').hidden = true; if (user) showOut(); return; }
-  const disc = location.hash === '#discover', tog = location.hash === '#together';
-  $('#mine').hidden = disc; $('#discover').hidden = !disc;
-  if (!disc) { const nl = tog ? 'together' : 'mine'; if (nl !== curList) { curList = nl; K = 'all'; G = 'all'; } document.body.classList.toggle('tog', tog); $('#h-now').textContent = tog ? '같이 짬이 났다면,' : '지금 짬이 났다면,'; render(); }
-  document.querySelectorAll('.tabs a').forEach(a => a.toggleAttribute('aria-current', a.dataset.tab === (disc ? 'discover' : tog ? 'together' : 'mine')));
+  if (out) { $('#mine').hidden = true; $('#discover').hidden = true; $('#explore').hidden = true; if (user) showOut(); return; }
+  const disc = location.hash === '#discover', tog = location.hash === '#together', exp = location.hash === '#explore';
+  $('#mine').hidden = disc || exp; $('#discover').hidden = !disc; $('#explore').hidden = !exp;
+  if (!disc && !exp) { const nl = tog ? 'together' : 'mine'; if (nl !== curList) { curList = nl; K = 'all'; G = 'all'; } document.body.classList.toggle('tog', tog); $('#h-now').textContent = tog ? '같이 짬이 났다면,' : '지금 짬이 났다면,'; render(); }
+  document.querySelectorAll('.tabs a').forEach(a => a.toggleAttribute('aria-current', a.dataset.tab === (disc ? 'discover' : exp ? 'explore' : tog ? 'together' : 'mine')));
   document.querySelectorAll('.tabs a[aria-current]').forEach(a => a.setAttribute('aria-current', 'page'));
   if (disc && user) openDiscover();
+  if (exp && user) openExplore();
 }
 window.addEventListener('hashchange', route);
 

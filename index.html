@@ -62,7 +62,7 @@
   </form>
   <button class="iconbtn" id="setBtn" aria-label="설정">⚙</button>
 </header>
-<nav class="tabs wrap" aria-label="화면"><a href="#" data-tab="mine" aria-current="page">내 목록</a><a href="#together" data-tab="together">같이 보는 목록</a><a href="#discover" data-tab="discover">요즘 뜨는 것</a></nav>
+<nav class="tabs wrap" aria-label="화면"><a href="#" data-tab="mine" aria-current="page">내 목록</a><a href="#together" data-tab="together">같이 보는 목록</a><a href="#discover" data-tab="discover">요즘 뜨는 것</a><a href="#explore" data-tab="explore">탐색</a></nav>
 
 <main id="mine">
 <section class="band hero" aria-labelledby="h-now">
@@ -106,6 +106,25 @@
     <p class="credit mute">표지·작품 정보: <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDB</a> · 랭킹: <a href="https://kinolights.com/ranking" target="_blank" rel="noopener">키노라이츠</a> · <a href="https://rawg.io/" target="_blank" rel="noopener">RAWG</a> · <a href="https://commons.wikimedia.org/" target="_blank" rel="noopener">Wikimedia Commons</a>. 이 앱은 TMDB의 승인·인증을 받지 않았습니다.</p>
   </div>
 </section>
+</main>
+
+<main id="explore" hidden>
+  <section class="band dhead">
+    <div class="wrap">
+      <h1>탐색</h1>
+      <p class="mute">조건을 골라 한국 OTT에서 볼 수 있는 작품을 찾아요. 작품 정보는 TMDB 기준이에요.</p>
+      <div class="xrow" id="xOtt" role="group" aria-label="OTT"></div>
+      <div class="xrow" id="xKind" role="group" aria-label="종류"></div>
+      <div class="xrow" id="xOrigin" role="group" aria-label="한국·외국"></div>
+      <div class="xrow" id="xGen" role="group" aria-label="장르 (여러 개)"></div>
+      <div class="xrow xopts">
+        <label class="check"><input type="checkbox" id="xNoRent" checked> 구매/대여 제외</label>
+        <label class="check"><input type="checkbox" id="xNoSeen"> 본 작품 제외</label>
+        <select id="xSort" aria-label="정렬"><option value="pop">인기순</option><option value="new">최신순</option><option value="rate">평점순</option></select>
+      </div>
+    </div>
+  </section>
+  <section class="band" style="padding-top:0"><div class="wrap" id="xLists"></div></section>
 </main>
 
 <main id="discover" hidden>

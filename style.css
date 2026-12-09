@@ -414,3 +414,14 @@ body.outmode .tabs,body.outmode #addForm{display:none}
 .coderow{display:flex;gap:8px;margin-top:10px}.coderow input{flex:1;min-width:0;font-size:16px}
 
 .dkind{display:inline-flex;border:1.5px solid rgba(255,255,255,.3);border-radius:10px;overflow:hidden;margin-right:6px}.dkind[hidden]{display:none}.dkind button{border:0;background:none;color:inherit;min-height:36px;padding:0 12px;font-size:14px;font-weight:600}.dkind button[aria-pressed=true]{background:#f4f1ff;color:#1a1530}
+
+/* 탐색 */
+.xrow{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+.xrow::before{content:attr(data-label);font-size:13px;color:#c9c2e6;min-width:3.2em}
+.xchip{min-height:38px;padding:0 13px;border-radius:999px;border:1.5px solid rgba(255,255,255,.25);background:transparent;color:#f4f1ff;font-size:14px;font-weight:500;white-space:nowrap}
+.xchip[aria-pressed=true]{background:#f4f1ff;color:#1b1530;border-color:#f4f1ff;font-weight:700}
+.xchip i{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--c);margin-right:6px}
+.xopts{gap:10px 18px}.xopts .check{margin:0}
+#xSort{min-height:38px;border-radius:10px;border:1.5px solid rgba(255,255,255,.25);background:#1b1530;color:#f4f1ff;padding:0 10px;font-size:14px}
+@media(max-width:600px){.xrow{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}.xrow::-webkit-scrollbar{display:none}.xrow>*{flex:none}.xopts{flex-wrap:wrap}.xchip{min-height:34px;padding:0 11px;font-size:13px}}
+.xopts::before{display:none}
