@@ -225,14 +225,14 @@ async function loadSettings() {
   let localSubs = null; try { localSubs = JSON.parse(localStorage.getItem('jjam-subs') || 'null'); } catch (e) { }
   if (data) settings = { tmdb: data.tmdb_token || '', rawg: data.rawg_key || '', auto: data.auto_fill !== false, subs: data.prefs?.subs || localSubs || null };
   else settings.subs = localSubs;
-  watcha = data?.prefs?.watcha || watcha; wIdx = null;
+  watcha = data?.prefs?.watcha || watcha; seenX = data?.prefs?.seen || seenX; wIdx = null;
   apk = { hidden: [], known: '', ...(data?.prefs?.apk || {}) };
 }
 // quiet: 구독 칩처럼 자주 바뀌는 저장은 알림 없이
 async function saveSettings(quiet) {
   try { localStorage.setItem('jjam-subs', JSON.stringify(settings.subs || null)); } catch (e) { }
   const row = { user_id: user.id, tmdb_token: settings.tmdb, rawg_key: settings.rawg, auto_fill: settings.auto };
-  let { error } = await sb.from('settings').upsert({ ...row, prefs: { subs: settings.subs, ...(watcha ? { watcha } : {}), apk } });
+  let { error } = await sb.from('settings').upsert({ ...row, prefs: { subs: settings.subs, ...(watcha ? { watcha } : {}), seen: seenX, apk } });
   if (error && /prefs/.test(error.message)) {
     ({ error } = await sb.from('settings').upsert(row));
     if (!error && !quiet) toast('저장했어요. 구독 선택을 다른 기기와 맞추려면 SQL 한 줄이 필요해요 (README 참고)');
@@ -645,12 +645,23 @@ function drawStars() {
   $('#fWatcha').hidden = !tv;
   if (tv) { const u = watchaUrl($('#fTitle').value || items.get(editId)?.title || ''); $('#fWatcha').href = u; if (u.startsWith('intent:')) $('#fWatcha').removeAttribute('target'); else $('#fWatcha').target = '_blank'; }
 }
-$('#fWatcha').addEventListener('click', () => { const t = $('#fTitle').value.trim(); try { navigator.clipboard?.writeText(t); toast(`"${t.slice(0, 16)}" 제목을 복사해 뒀어요 (검색칸에 붙여넣기)`); } catch (e) { } });
+$('#fWatcha').addEventListener('click', e => { e.preventDefault(); openWatcha($('#fTitle').value.trim() || items.get(editId)?.title || ''); });
 $('#fStars').addEventListener('click', e => {
   const b = e.target.closest('[data-star]'); if (!b) return; const n = +b.dataset.star;
   ev.rating = n === 0 ? 0 : ev.rating === n ? n - 0.5 : n; drawStars();
 });
 // 왓챠피디아: 백업에 있는 작품은 그 작품 페이지, 없으면 검색 결과
+// 왓챠피디아 열기: 작품 번호를 알면 작품 페이지(앱이 깔려 있으면 앱으로 열림), 모르면 제목을 복사하고
+// 짬 나면 앱 안에서는 폰의 왓챠피디아 앱을 바로 켜고, 아니면 검색으로
+function openWatcha(title) {
+  const s = seenOf(title), id = s?.id && (s.exact || s.part) ? s.id : null;
+  if (!id) { try { navigator.clipboard?.writeText(title); toast(`"${title.slice(0, 16)}" 제목을 복사해 뒀어요 (검색칸에 붙여넣기)`); } catch (e) { } }
+  if (APP && !id) {
+    try { const w = JSON.parse(APP.installedApps() || '[]').find(a => /왓챠\s*피디아|watcha\s*pedia/i.test(a.name)); if (w && APP.launch(w.pkg)) return; } catch (e) { }
+  }
+  const u = id ? `https://pedia.watcha.com/ko-KR/contents/${encodeURIComponent(id)}` : searchUrl(title);
+  if (APP) APP.openExternal(u); else if (u.startsWith('intent:')) location.href = u; else window.open(u, '_blank', 'noopener');
+}
 function watchaUrl(title) {
   const s = seenOf(title);
   return s?.id && (s.exact || s.part) ? `https://pedia.watcha.com/ko-KR/contents/${encodeURIComponent(s.id)}` : searchUrl(title);
@@ -1155,19 +1166,21 @@ const norm = s => (s || '').toLowerCase().replace(/[\s:：·\-–—'’!?.,]/g,
 /* ---------- 왓챠피디아 별점 백업: 목록엔 넣지 않고 "본 작품" 표시에만 씀 ---------- */
 let watcha = null, wIdx = null; // watcha: [[제목, 연도, 별점, 종류]]
 const baseT = t => norm(t).replace(/(시즌\d+|season\d+|\d+기|파트\d+|part\d+|\d+)$/i, '');
+// seenX: 추천 카드의 W로 "봤음" 표시한 작품 ([제목, 연도, 별점, 't'|'m', 왓챠 id]) — 왓챠 백업과 같이 씀, 내 목록에는 안 넣음
+let seenX = [];
 function buildWIdx() {
   wIdx = { ex: new Map(), base: new Map() };
-  for (const [t, y, r, , id] of watcha || []) {
+  for (const [t, y, r, , id] of [...seenX, ...(watcha || [])]) {
     const n = norm(t); if (!wIdx.ex.has(n)) wIdx.ex.set(n, { r, y, id });
     const b = baseT(t); if (b && !wIdx.base.has(b)) wIdx.base.set(b, { r, y, id });
   }
 }
 // exact: 같은 작품, 아니면 이전 시즌·같은 시리즈를 본 것
 function seenOf(title) {
-  if (watcha?.length && !wIdx) buildWIdx();
+  if ((watcha?.length || seenX.length) && !wIdx) buildWIdx();
   const n = norm(title), mine = [...items.values()].find(i => i.type === 'tv' && i.status === 'done' && norm(i.title) === n);
   if (mine) return { r: mine.rating || 0, exact: true, mine: true, id: wIdx?.ex.get(n)?.id || wIdx?.base.get(baseT(title))?.id };
-  if (!watcha?.length) return null; if (!wIdx) buildWIdx();
+  if (!watcha?.length && !seenX.length) return null; if (!wIdx) buildWIdx();
   const e = wIdx.ex.get(norm(title)); if (e) return { ...e, exact: true };
   const b = wIdx.base.get(baseT(title)); return b ? { ...b, exact: false, part: baseT(title) === norm(title) } : null;
 }
@@ -1541,26 +1554,25 @@ $('#xSort').addEventListener('change', e => { xF.sort = e.target.value; xSave();
 function seenDialog(key) {
   const [src, type, id] = key.split(':');
   const it = Object.values(dData?.L || {}).flat().find(x => x && x.src === src && x.type === type && String(x.id) === id); if (!it) return;
-  const mine = [...items.values()].find(i => norm(i.title) === norm(it.title));
-  let r = mine?.rating || 0;
+  let r = seenOf(it.title)?.exact ? seenOf(it.title).r || 0 : 0;
   const d = document.createElement('div'); d.className = 'adlg';
   const draw = () => {
     d.querySelector('.stars').innerHTML = [1, 2, 3, 4, 5].map(n => `<button type="button" class="star ${r >= n ? 'on' : r >= n - 0.5 ? 'half' : ''}" data-wstar="${n}" aria-label="${n}점">★</button>`).join('') + `<span class="mute small">${r ? r + '점' : '별점 없이도 저장돼요'}</span>`;
   };
   const wu = watchaUrl(it.title);
   d.innerHTML = `<div class="adlg-in" role="dialog" aria-modal="true" aria-label="${esc(it.title)} 봤어요"><h3>${esc(it.title)}${it.year ? ` <small class="mute">${esc(it.year)}</small>` : ''}</h3>
-    <p class="mute small" style="margin:0 0 8px">봤던 작품이면 별점을 고르고 저장하세요. 내 목록의 "다 한 것"에 들어가고, 추천에는 "봤음"으로 표시돼요.</p>
+    <p class="mute small" style="margin:0 0 8px">봤던 작품이면 별점을 고르고 저장하세요. 내 목록에는 넣지 않고, 추천에 "봤음"으로만 표시돼요.</p>
     <div class="stars"></div><p class="mute small" style="margin:4px 0 12px">같은 별을 한 번 더 누르면 반 개</p>
     <div class="abtns"><a class="abtn" id="wPedia" href="${esc(wu)}" ${wu.startsWith('intent:') ? '' : 'target="_blank" rel="noopener"'}>왓챠피디아에도 남기기</a><button type="button" class="abtn pri" id="wSave">봤음으로 저장</button><button type="button" class="abtn" data-aclose>닫기</button></div></div>`;
   draw();
   d.addEventListener('click', async e => {
     const st = e.target.closest('[data-wstar]');
     if (st) { const n = +st.dataset.wstar; r = r === n ? n - 0.5 : n; return draw(); }
-    if (e.target.closest('#wPedia')) { try { navigator.clipboard?.writeText(it.title); toast(`"${it.title.slice(0, 16)}" 제목을 복사해 뒀어요 (검색칸에 붙여넣기)`); } catch (er) { } return; }
+    if (e.target.closest('#wPedia')) { e.preventDefault(); return openWatcha(it.title); }
     if (e.target.closest('#wSave')) {
-      const extra = { status: 'done', upd: Date.now(), ...(r ? { rating: r } : {}) };
-      if (mine) await patch(mine.id, extra);
-      else await addFromDiscover(key, 'mine', extra);
+      const n = norm(it.title), old = seenX.find(x => norm(x[0]) === n);
+      seenX = [[it.title, it.year || '', r || 0, it.type === 'movie' ? 'm' : 't', old?.[4] || seenOf(it.title)?.id || null], ...seenX.filter(x => norm(x[0]) !== n)].slice(0, 2000);
+      wIdx = null; saveSettings(true);
       d.remove(); if (!$('#explore').hidden) renderExplore(); else renderDiscover();
       return toast(`"${it.title.slice(0, 16)}" 봤음으로 저장했어요${r ? ` · ★${r}` : ''}`);
     }
