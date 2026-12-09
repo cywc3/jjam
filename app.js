@@ -1708,3 +1708,9 @@ async function start() {
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
 
+/* 앱: 창(설정·편집·가져오기 등)이 열려 있을 때는 아래로 당겨 새로고침이 되지 않게 앱에 알려 줌 */
+if (APP && APP.setModal) {
+  let last = null;
+  const upd = () => { const m = !!document.querySelector('.dlg.on, .adlg'); if (m !== last) { last = m; APP.setModal(m); } };
+  new MutationObserver(upd).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] }); upd();
+}

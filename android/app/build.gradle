@@ -38,3 +38,8 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 }
+
+dependencies {
+    // 아래로 당겨 새로고침
+    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
+}

@@ -14,6 +14,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.Base64;
+import android.view.ViewGroup;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -22,6 +23,8 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -45,6 +48,8 @@ public class MainActivity extends Activity {
     static final int REQ_FILE = 1, REQ_GEO = 2;
 
     WebView web;
+    SwipeRefreshLayout swipe;
+    volatile boolean modalOpen; // 웹에서 창이 열려 있으면 당겨서 새로고침 막기
     ValueCallback<Uri[]> fileCb;
     GeolocationPermissions.Callback geoCb;
     String geoOrigin;
@@ -54,7 +59,13 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         web = new WebView(this);
-        setContentView(web);
+        swipe = new SwipeRefreshLayout(this);
+        swipe.addView(web, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        swipe.setColorSchemeColors(0xFFFF5A3C);
+        // 화면 맨 위에서, 창이 열려 있지 않을 때만 당겨서 새로고침
+        swipe.setOnChildScrollUpCallback((parent, child) -> modalOpen || web.getScrollY() > 0);
+        swipe.setOnRefreshListener(() -> web.reload());
+        setContentView(swipe);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -69,6 +80,11 @@ public class MainActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 return openOutside(req.getUrl().toString());
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                swipe.setRefreshing(false);
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
@@ -315,6 +331,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void openExternal(String url) {
             runOnUiThread(() -> openOutside(url));
+        }
+
+        @JavascriptInterface
+        public void setModal(boolean open) {
+            modalOpen = open;
         }
 
         @JavascriptInterface
