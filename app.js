@@ -362,10 +362,23 @@ async function searchPhotos(query) {
 const AS_G = { '액션': '액션', '어드벤처': '어드벤처', '롤플레잉': 'RPG', '전략': '전략', '시뮬레이션': '시뮬레이션', '퍼즐': '퍼즐', '레이싱': '레이싱', '스포츠': '스포츠', '캐주얼': '캐주얼', '아케이드': '아케이드', '보드': '보드', '카드': '카드', '카지노': '카지노', '음악': '음악', '단어': '단어', '퀴즈': '퀴즈', '트리비아': '퀴즈', '패밀리': '가족' };
 // 모바일 게임: 앱스토어 공식 검색 (플레이스토어 검색은 robots.txt로 막혀 있음)
 async function searchApps(query) {
-  const d = await fnCallRaw('appsearch&q=' + encodeURIComponent(query));
-  return (d.results || []).filter(x => safeUrl(x.icon)).map(x => ({
+  // apkvision 목록(안드로이드 포팅·변조판 등)에서 먼저 찾고, 앱스토어 결과를 뒤에 붙임
+  const [d, local] = await Promise.all([fnCallRaw('appsearch&q=' + encodeURIComponent(query)).catch(() => ({ results: [] })), loadApk().then(() => apkFind(query)).catch(() => [])]);
+  const seen = new Set(local.map(x => apkNorm(x.name)));
+  return [...local, ...(d.results || []).filter(x => safeUrl(x.icon) && !seen.has(apkNorm(x.name))).map(x => ({
     img: x.icon, thumb: x.icon, name: x.name, sub: [x.genres?.includes('게임') ? (x.genres.find(g => AS_G[g]) || '게임') : x.primary, x.seller].filter(Boolean).join(' · '),
     meta: { type: 'game', sub: 'mobile', genres: [...new Set((x.genres || []).map(g => AS_G[g]).filter(Boolean))].slice(0, 3), setTitle: true }
+  }))];
+}
+// apkvision 목록에서 제목으로 찾기 (앞부분이 맞는 것 → 포함된 것, 추천 높은 순)
+function apkFind(query) {
+  const n = apkNorm(query); if (!apkData || n.length < 2) return [];
+  const hit = apkData.games.map(g => { const t = apkNorm(g.title); return [g, t.startsWith(n) ? 2 : t.includes(n) ? 1 : 0]; }).filter(x => x[1]);
+  hit.sort((a, b) => b[1] - a[1] || (b[0].rec || 0) - (a[0].rec || 0));
+  return hit.slice(0, 4).map(([g]) => ({
+    img: apkOk(g.img), thumb: apkOk(g.img) || 'icon.svg', name: g.title, sub: ['apkvision', g.rec === 2 ? '★★' : g.rec === 1 ? '★' : '', g.genre].filter(Boolean).join(' · '),
+    ref: { src: 'apkvision', id: g.id },
+    meta: { type: 'game', sub: 'mobile', genres: GENRE_VOCAB.mobile.includes(g.genre) ? [g.genre] : [], why: g.memo || '', setTitle: true }
   }));
 }
 // 위키백과 대표 이미지 (한국어 + 영어 위키, 키 불필요)
