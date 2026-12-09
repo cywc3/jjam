@@ -405,4 +405,4 @@ body.outmode .tabs,body.outmode #addForm{display:none}
 .adlg-in h3{margin:0 0 12px}.adlg-in dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0 0 14px;font-size:14px}.adlg-in dt{color:var(--mute)}.adlg-in dd{margin:0}
 @media(max-width:600px){.agrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.acard{padding:10px;gap:4px}.acard .dtitle{font-size:14px}.ab{font-size:11px;padding:1px 6px}.abtn{min-height:34px;padding:0 8px;font-size:13px}.abtns{flex-wrap:wrap}.aico{width:44px;height:44px;border-radius:10px}.atop{gap:8px}}
 
-.coderow{display:flex;gap:8px;margin-top:10px}.coderow input{flex:1;min-width:0;letter-spacing:.2em;font-size:18px}
+.coderow{display:flex;gap:8px;margin-top:10px}.coderow input{flex:1;min-width:0;font-size:16px}

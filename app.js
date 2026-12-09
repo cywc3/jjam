@@ -1648,11 +1648,11 @@ async function start() {
       $('#loginGate').hidden = false; $('#loginForm').hidden = true; $('#appHand').hidden = false;
       $('#appHandGo').onclick = () => res(true); $('#appHandStay').onclick = () => res(false);
     });
-    if (toApp) {
+    if (toApp) { // 크롬은 사람이 누른 링크로만 앱을 열어 줘서, 누를 버튼을 보여 줌
       history.replaceState(null, '', location.pathname);
-      location.href = `intent://login?a=${encodeURIComponent(auth)}#Intent;scheme=jjam;package=io.github.cywc3.jjam;end`;
+      const href = `intent://login?a=${encodeURIComponent(auth)}#Intent;scheme=jjam;package=io.github.cywc3.jjam;end`;
       $('#loginGate').hidden = false; $('#loginForm').hidden = true; $('#appHand').hidden = false;
-      $('#appHand').innerHTML = '<div class="logo disp"><i></i>짬 나면</div><h1>앱에서 로그인했어요.</h1><p class="mute">이 창은 닫아도 돼요.</p>';
+      $('#appHand').innerHTML = `<div class="logo disp"><i></i>짬 나면</div><h1>앱으로 돌아가서 로그인</h1><p class="mute">아래 버튼을 누르면 짬 나면 앱이 열리면서 로그인돼요. 그다음 이 창은 닫아도 돼요.</p><a class="btn pri" href="${esc(href)}">짬 나면 앱 열기</a>`;
       return;
     }
     $('#appHand').hidden = true; $('#loginForm').hidden = false; $('#loginGate').hidden = true;
@@ -1666,14 +1666,20 @@ async function start() {
     e.preventDefault(); const email = $('#loginEmail').value.trim();
     $('#loginMsg').textContent = '보내는 중…';
     const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname + (APP ? '?app=1' : '') } });
-    $('#loginMsg').textContent = error ? '실패: ' + error.message : APP ? '메일함을 확인해 주세요. 메일의 링크를 누르면 크롬이 잠깐 열렸다가 이 앱으로 돌아와 로그인돼요.' : '메일함을 확인해 주세요. 링크를 누르면 바로 로그인돼요. 메일에 숫자 코드가 있으면 아래에 넣어도 돼요.';
+    $('#loginMsg').textContent = error ? '실패: ' + error.message : APP ? '메일의 Sign in 링크를 누른 뒤, 크롬에서 "짬 나면 앱 열기"를 눌러 주세요. 잘 안 되면 링크를 길게 눌러 주소를 복사해 아래에 붙여 넣어도 돼요.' : '메일함을 확인해 주세요. 링크를 누르면 바로 로그인돼요. 메일에 숫자 코드가 있으면 아래에 넣어도 돼요.';
     if (!error) $('#codeRow').hidden = false;
   });
   $('#codeBtn').addEventListener('click', async () => {
-    const email = $('#loginEmail').value.trim(), token = $('#loginCode').value.replace(/\D/g, '');
-    if (!email || token.length < 6) return $('#loginMsg').textContent = '메일의 숫자 코드를 넣어 주세요.';
+    const raw = $('#loginCode').value.trim(), email = $('#loginEmail').value.trim();
+    let error;
     $('#loginMsg').textContent = '확인 중…';
-    const { error } = await sb.auth.verifyOtp({ email, token, type: 'email' });
+    const m = raw.match(/[?&]token=([^&\s]+)/), ty = (raw.match(/[?&]type=([a-z_]+)/) || [])[1];
+    if (m) ({ error } = await sb.auth.verifyOtp({ token_hash: decodeURIComponent(m[1]), type: ty === 'signup' ? 'signup' : 'magiclink' })); // 메일의 로그인 링크 주소를 붙여 넣은 경우
+    else {
+      const token = raw.replace(/\D/g, '');
+      if (!email || token.length < 6) return $('#loginMsg').textContent = '메일의 Sign in 링크 주소를 붙여 넣거나 숫자 코드를 넣어 주세요.';
+      ({ error } = await sb.auth.verifyOtp({ email, token, type: 'email' }));
+    }
     if (error) $('#loginMsg').textContent = '코드가 맞지 않아요: ' + error.message;
   });
 })();
