@@ -1658,6 +1658,7 @@ async function start() {
     $('#appHand').hidden = true; $('#loginForm').hidden = false; $('#loginGate').hidden = true;
   }
   sb = createClient(SUPABASE_URL, SUPABASE_KEY);
+  if (APP) $('#codeRow').hidden = false; // 앱: 이미 받은 메일의 링크 주소를 바로 붙여 넣을 수 있게
   const { data: { session } } = await sb.auth.getSession();
   if (session) { user = session.user; start(); }
   else $('#loginGate').hidden = false;
