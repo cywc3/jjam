@@ -651,20 +651,14 @@ $('#fStars').addEventListener('click', e => {
   ev.rating = n === 0 ? 0 : ev.rating === n ? n - 0.5 : n; drawStars();
 });
 // 왓챠피디아: 백업에 있는 작품은 그 작품 페이지, 없으면 검색 결과
-// 왓챠피디아 열기: 작품 번호를 알면 작품 페이지(앱이 깔려 있으면 앱으로 열림), 모르면 제목을 복사하고
-// 짬 나면 앱 안에서는 폰의 왓챠피디아 앱을 바로 켜고, 아니면 검색으로
+// 왓챠피디아 열기: 작품 번호를 알면 작품 페이지(왓챠피디아 앱이 이 주소를 받게 등록돼 있어서 앱이 있으면 앱으로), 모르면 구글에서 찾기
 function openWatcha(title) {
-  const s = seenOf(title), id = s?.id && (s.exact || s.part) ? s.id : null;
-  if (!id) { try { navigator.clipboard?.writeText(title); toast(`"${title.slice(0, 16)}" 제목을 복사해 뒀어요 (검색칸에 붙여넣기)`); } catch (e) { } }
-  if (APP && !id) {
-    try { const w = JSON.parse(APP.installedApps() || '[]').find(a => /왓챠\s*피디아|watcha\s*pedia/i.test(a.name)); if (w && APP.launch(w.pkg)) return; } catch (e) { }
-  }
-  const u = id ? `https://pedia.watcha.com/ko-KR/contents/${encodeURIComponent(id)}` : searchUrl(title);
+  const u = watchaUrl(title);
   if (APP) APP.openExternal(u); else if (u.startsWith('intent:')) location.href = u; else window.open(u, '_blank', 'noopener');
 }
 function watchaUrl(title) {
   const s = seenOf(title);
-  return s?.id && (s.exact || s.part) ? `https://pedia.watcha.com/ko-KR/contents/${encodeURIComponent(s.id)}` : searchUrl(title);
+  return s?.id && (s.exact || s.part) ? `https://pedia.watcha.com/contents/${encodeURIComponent(s.id)}` : searchUrl(title); // 언어 없는 주소: 앱이 받는 기본 형태
 }
 // 폰에선 왓챠 앱이 검색 주소를 가로채 홈만 열어서, 구글에서 왓챠 작품 페이지를 찾게 함
 // (작품 페이지 링크는 앱에서도 그 작품으로 열림)
