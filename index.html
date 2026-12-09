@@ -54,11 +54,11 @@
 <header class="band top wrap">
   <nav class="modes" aria-label="모드"><a href="#" class="mode logo disp" data-mode="jjam"><i></i>짬 나면</a><a href="#out" class="mode logo disp" data-mode="out"><i></i>같이 시간 나면</a></nav>
   <form class="add" id="addForm" autocomplete="off">
-    <input id="addInput" placeholder="보고 싶은 거, 하고 싶은 거 — 제목만 쓰고 Enter" aria-label="빠른 추가" role="combobox" aria-controls="suggest" aria-autocomplete="list">
-    <div class="suggest" id="suggest" role="listbox" hidden></div>
-    <div class="seg" id="addType" role="group" aria-label="종류">
-      <button type="button" data-t="tv" aria-pressed="true">TV</button><button type="button" data-t="game" aria-pressed="false">게임</button><button type="button" data-t="mobile" aria-pressed="false">모바일</button><button type="button" data-t="act" aria-pressed="false">활동</button>
+    <div class="addbox">
+      <span class="addkind"><select id="addKind" aria-label="담을 종류"><option value="tv">TV</option><option value="game">게임</option><option value="mobile">모바일</option><option value="act">활동</option></select></span>
+      <input id="addInput" placeholder="제목만 쓰고 Enter" aria-label="빠른 추가" role="combobox" aria-controls="suggest" aria-autocomplete="list">
     </div>
+    <div class="suggest" id="suggest" role="listbox" hidden></div>
   </form>
   <button class="iconbtn" id="setBtn" aria-label="설정">⚙</button>
 </header>

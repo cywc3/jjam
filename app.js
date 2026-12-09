@@ -570,7 +570,12 @@ $('#sPwBtn').addEventListener('click', async () => {
 if (isAndroid && !APP) $('#appDl').hidden = false;
 if (APP) $('#shelfBtn2').hidden = true;
 $('#search').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); renderWall(); });
-$('#addType').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; addType = b.dataset.t; seg($('#addType'), addType, 'data-t'); });
+const ADD_PH = { tv: '보고 싶은 드라마·영화 제목 — Enter', game: '하고 싶은 게임 제목 — Enter', mobile: '모바일 게임 제목 — Enter', act: '하고 싶은 활동 — Enter' };
+$('#addKind').addEventListener('change', e => { // 입력칸 왼쪽 종류: 추천 검색 대상과 담기는 종류가 바뀜
+  addType = e.target.value; $('#addInput').placeholder = ADD_PH[addType];
+  if ($('#addInput').value.trim()) $('#addInput').dispatchEvent(new Event('input')); else closeSug();
+});
+$('#addInput').placeholder = ADD_PH[addType];
 $('#addForm').addEventListener('submit', async e => {
   e.preventDefault(); const t = $('#addInput').value.trim(); if (!t) return; closeSug(); sugSeq++;
   const it = { id: newId(), title: t.slice(0, 80), type: addType === 'mobile' ? 'game' : addType, sub: addType === 'mobile' ? 'mobile' : undefined, time: 2, energy: 2, status: 'want', why: '', prog: '', due: '', img: '', created: Date.now(), list: curList };

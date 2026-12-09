@@ -29,12 +29,18 @@ button,input,textarea{font:inherit;color:inherit}button{cursor:pointer}
 .logo{font-size:26px;display:flex;gap:10px;align-items:center}.logo i{width:14px;height:14px;border-radius:4px;background:var(--hot);display:inline-block;transform:rotate(12deg)}
 .gate .logo i{background:#1a0d09}
 .add{display:flex;gap:8px;flex:1 1 420px;max-width:620px}
-.add input{flex:1;min-height:46px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);padding:0 14px;font-size:16px}
+.addbox{flex:1;display:flex;align-items:center;min-height:46px;border-radius:12px;border:1.5px solid var(--line);background:var(--card)}
+.addbox:focus-within{outline:2px solid var(--ink);outline-offset:1px}
+.addbox input{flex:1;min-width:0;align-self:stretch;border:0;background:transparent;padding:0 14px 0 8px;font-size:16px;outline:none}
+.addkind{position:relative;flex:none;margin-left:6px}
+.addkind::after{content:"▾";position:absolute;right:9px;top:50%;transform:translateY(-50%);font-size:11px;pointer-events:none}
+.addkind select{appearance:none;-webkit-appearance:none;border:0;border-radius:9px;background:var(--ink);color:var(--bg);height:34px;padding:0 24px 0 11px;font:700 14px "Noto Sans KR",sans-serif;cursor:pointer}
+.addkind:has(select)::after{color:var(--bg)}
 .add .seg{display:flex;border:1.5px solid var(--line);border-radius:12px;overflow:hidden;background:var(--card)}
 .add .seg button{border:0;background:none;padding:0 12px;min-height:43px;font-size:14px;font-weight:500}
 .add .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .iconbtn{width:46px;height:46px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);font-size:20px}
-@media(max-width:600px){.add{flex-wrap:wrap;order:3;flex-basis:100%}.add input{flex-basis:100%}}
+@media(max-width:600px){.add{flex-wrap:wrap;order:3;flex-basis:100%}.addbox{flex-basis:100%}}
 
 /* hero */
 .hero{background:var(--hot);color:#1a0d09}
