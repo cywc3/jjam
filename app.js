@@ -1164,10 +1164,10 @@ const baseT = t => norm(t).replace(/(시즌\d+|season\d+|\d+기|파트\d+|part\d
 let seenX = [];
 function buildWIdx() {
   wIdx = { ex: new Map(), base: new Map() };
-  for (const [t, y, r, , id] of [...seenX, ...(watcha || [])]) {
-    const n = norm(t); if (!wIdx.ex.has(n)) wIdx.ex.set(n, { r, y, id });
-    const b = baseT(t); if (b && !wIdx.base.has(b)) wIdx.base.set(b, { r, y, id });
-  }
+  // 왓챠 백업을 먼저 넣고, W로 남긴 기록은 별점만 덮어씀 (왓챠 작품 번호는 지키기)
+  const put = (m, k, v, over) => { if (!k) return; const o = m.get(k); if (!o) m.set(k, v); else if (over) m.set(k, { ...o, r: v.r || o.r, id: o.id || v.id }); };
+  for (const [t, y, r, , id] of watcha || []) { put(wIdx.ex, norm(t), { r, y, id }); put(wIdx.base, baseT(t), { r, y, id }); }
+  for (const [t, y, r, , id] of seenX) { put(wIdx.ex, norm(t), { r, y, id }, true); put(wIdx.base, baseT(t), { r, y, id }, true); }
 }
 // exact: 같은 작품, 아니면 이전 시즌·같은 시리즈를 본 것
 function seenOf(title) {
