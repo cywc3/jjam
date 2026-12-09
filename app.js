@@ -561,6 +561,12 @@ $('#qGenre').addEventListener('click', e => { const b = e.target.closest('button
 $('#filters').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; filt = b.dataset.f; seg($('#filters'), filt, 'data-f'); $('#shelfBtn').hidden = !(isAndroid && !APP && filt === 'mobile'); renderWall(); });
 $('#shelfBtn').addEventListener('click', e => { e.stopPropagation(); location.href = shelfUrl(); });
 $('#shelfBtn2').addEventListener('click', () => { location.href = shelfUrl(); });
+$('#sPwBtn').addEventListener('click', async () => {
+  const password = $('#sPw').value; if (password.length < 6) return toast('비밀번호는 6자 이상으로 해 주세요');
+  const { error } = await sb.auth.updateUser({ password });
+  if (error) return toast('비밀번호를 정하지 못했어요: ' + error.message, null, null, 8000);
+  $('#sPw').value = ''; toast('비밀번호를 정했어요. 앱에서 이메일과 이 비밀번호로 로그인하세요', null, null, 6000);
+});
 if (isAndroid && !APP) $('#appDl').hidden = false;
 if (APP) $('#shelfBtn2').hidden = true;
 $('#search').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); renderWall(); });
@@ -1658,7 +1664,14 @@ async function start() {
     $('#appHand').hidden = true; $('#loginForm').hidden = false; $('#loginGate').hidden = true;
   }
   sb = createClient(SUPABASE_URL, SUPABASE_KEY);
-  if (APP) $('#codeRow').hidden = false; // 앱: 이미 받은 메일의 링크 주소를 바로 붙여 넣을 수 있게
+  if (APP) { $('#codeRow').hidden = false; $('#pwRow').hidden = false; } // 앱: 비밀번호 로그인, 받은 메일의 링크 주소 붙여넣기
+  $('#pwBtn').addEventListener('click', async () => {
+    const email = $('#loginEmail').value.trim(), password = $('#loginPw').value;
+    if (!email || !password) return $('#loginMsg').textContent = '이메일과 비밀번호를 넣어 주세요.';
+    $('#loginMsg').textContent = '확인 중…';
+    const { error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) $('#loginMsg').textContent = /Invalid login/i.test(error.message) ? '이메일이나 비밀번호가 맞지 않아요. 비밀번호는 PC나 크롬의 짬 나면 → ⚙ 설정에서 먼저 정해 주세요.' : '로그인 실패: ' + error.message;
+  });
   const { data: { session } } = await sb.auth.getSession();
   if (session) { user = session.user; start(); }
   else $('#loginGate').hidden = false;
@@ -1681,7 +1694,7 @@ async function start() {
       if (!email || token.length < 6) return $('#loginMsg').textContent = '메일의 Sign in 링크 주소를 붙여 넣거나 숫자 코드를 넣어 주세요.';
       ({ error } = await sb.auth.verifyOtp({ email, token, type: 'email' }));
     }
-    if (error) $('#loginMsg').textContent = '코드가 맞지 않아요: ' + error.message;
+    if (error) $('#loginMsg').textContent = '이 링크로는 로그인할 수 없어요(이미 눌렀거나 시간이 지난 링크): ' + error.message;
   });
 })();
 

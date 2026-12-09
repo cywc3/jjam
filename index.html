@@ -36,9 +36,10 @@
     <h1>보고 싶고 하고 싶은 걸<br>한곳에.</h1>
     <p class="mute">이메일로 로그인 링크를 보내 드려요. 폰과 PC에서 같은 목록을 쓸 수 있어요.</p>
     <input id="loginEmail" type="email" required placeholder="이메일 주소" autocomplete="email">
+    <div class="coderow" id="pwRow" hidden><input id="loginPw" type="password" autocomplete="current-password" placeholder="비밀번호" aria-label="비밀번호"><button type="button" class="btn" id="pwBtn">로그인</button></div>
     <button class="btn pri">로그인 메일 받기</button>
     <p class="mute" id="loginMsg" role="status"></p>
-    <div class="coderow" id="codeRow" hidden><input id="loginCode" inputmode="numeric" autocomplete="one-time-code" placeholder="로그인 링크 주소 붙여넣기" aria-label="메일의 로그인 링크 주소 또는 숫자 코드"><button type="button" class="btn" id="codeBtn">로그인</button></div>
+    <div class="coderow" id="codeRow" hidden><input id="loginCode" inputmode="url" autocomplete="off" placeholder="로그인 링크 주소 붙여넣기" aria-label="메일의 로그인 링크 주소 또는 숫자 코드"><button type="button" class="btn" id="codeBtn">로그인</button></div>
   </form>
   <div class="gatebox" id="appHand" hidden>
     <div class="logo disp"><i></i>짬 나면</div>
@@ -199,6 +200,7 @@
     <h2 id="setT">설정</h2>
     <p class="mute small">키는 내 계정에만 저장되고 레포에는 들어가지 않아요.</p>
     <label class="fld"><span>TMDB API 읽기 액세스 토큰 <small class="mute">드라마·영화 표지</small></span><input id="sTmdb" placeholder="eyJhbGciOi…"></label>
+    <div class="fld"><span>앱 로그인용 비밀번호 <small class="mute">안드로이드 앱에서 메일 없이 로그인</small></span><div class="coderow"><input id="sPw" type="password" autocomplete="new-password" placeholder="6자 이상"><button type="button" class="chip" id="sPwBtn">비밀번호 정하기</button></div></div>
     <label class="fld"><span>RAWG API 키 <small class="mute">게임 표지</small></span><input id="sRawg" placeholder="32자리 키"></label>
     <label class="check"><input type="checkbox" id="sAuto"> 새로 담을 때 표지·정보 자동으로 채우기</label>
     <div class="fld"><span>폰 게임</span><div class="segs"><button type="button" class="chip" id="impBtn">폰 게임 가져오기</button><button type="button" class="chip" id="shelfBtn2">AppShelf 열기</button><a class="chip" id="appDl" hidden href="https://github.com/cywc3/jjam/releases/latest/download/jjam.apk">안드로이드 앱 받기</a></div></div>
