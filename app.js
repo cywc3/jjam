@@ -27,6 +27,8 @@ const isAndroid = /Android/i.test(navigator.userAgent);
 // AppShelf 열기 (안 깔려 있으면 F-Droid 페이지로)
 const SHELF = 'io.github.xtratter.appshelf';
 const shelfUrl = () => `intent://launch#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=${SHELF};S.browser_fallback_url=${encodeURIComponent('https://f-droid.org/packages/' + SHELF + '/')};end`;
+// 짬 나면 안드로이드 앱 안에서 열렸을 때 앱이 넣어 주는 연결 (설치된 앱 목록, 앱 실행, 공유 받은 내용)
+const APP = window.JjamApp || null;
 const launchUrl = pkg => `intent://launch#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=${pkg};end`;
 const genresTmdb = ids => [...new Set((ids || []).map(i => TMDB_G[i]).filter(Boolean))].slice(0, 4);
 const genresRawg = slugs => [...new Set((slugs || []).map(g => RAWG_G[g]).filter(Boolean))].slice(0, 4);
@@ -471,14 +473,14 @@ async function shrink(file) {
     return await new Promise(r => c.toBlob(b => r(b || file), 'image/jpeg', .85));
   } catch (e) { return file; }
 }
-async function setImage(id, file, bufP) {
+async function setImage(id, file, bufP, quiet) {
   if (!file || !/^image\//.test(file.type)) return toast('이미지 파일이 아니에요');
   // 안드로이드에서 붙여넣은 이미지는 잠깐만 읽을 수 있어서 먼저 메모리로 복사
   let mem;
   try { mem = new Blob([await (bufP || file.arrayBuffer())], { type: file.type }); }
   catch (e) { return toast('붙여넣은 이미지를 읽지 못했어요. 이미지를 갤러리에 저장한 뒤 "사진 고르기"로 골라 주세요', null, null, 10000); }
   if (editId === id) { try { $('#fPrev').style.backgroundImage = `url('${URL.createObjectURL(mem)}')`; } catch (e) { } }
-  toast('올리는 중…', null, null, 25000);
+  if (!quiet) toast('올리는 중…', null, null, 25000);
   try {
     const blob = await shrink(mem), ext = blob.type === 'image/png' ? 'png' : 'jpg';
     const path = `${user.id}/${id}-${Date.now()}.${ext}`;
@@ -486,12 +488,12 @@ async function setImage(id, file, bufP) {
     const { error } = await Promise.race([up, new Promise(r => setTimeout(() => r({ error: { message: '20초 안에 응답이 없어요 (네트워크 확인)' } }), 20000))]);
     if (error) throw error;
     const { data } = sb.storage.from('covers').getPublicUrl(path);
-    await patch(id, { img: data.publicUrl }); toast('표지를 넣었어요');
+    await patch(id, { img: data.publicUrl }); if (!quiet) toast('표지를 넣었어요');
   } catch (e) {
     console.error('[짬 나면] 표지 올리기 실패', e);
     const m = e?.message || String(e);
     const hint = /row-level security|policy|Unauthorized|403/i.test(m) ? ' → 저장소 권한 SQL을 실행해 주세요 (README)' : /Bucket not found/i.test(m) ? ' → covers 저장소가 없어요 (schema.sql 실행)' : '';
-    toast('표지 올리기 실패: ' + m + hint, null, null, 12000);
+    if (!quiet) toast('표지 올리기 실패: ' + m + hint, null, null, 12000);
     if (editId === id) syncPrev();
   }
 }
@@ -530,7 +532,7 @@ document.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - sx, e
 document.addEventListener('contextmenu', e => { const p = e.target.closest('.poster'); if (!p) return; e.preventDefault(); cancelLp(); if (Date.now() - lpAt > 800) openEdit(p.dataset.id); });
 document.addEventListener('click', e => {
   const pb = e.target.closest('[data-plus]'); if (pb) { e.stopPropagation(); return bump(pb.dataset.plus); }
-  const lb = e.target.closest('[data-launch]'); if (lb) { e.stopPropagation(); location.href = launchUrl(lb.dataset.launch); return; }
+  const lb = e.target.closest('[data-launch]'); if (lb) { e.stopPropagation(); if (APP) APP.launch(lb.dataset.launch); else location.href = launchUrl(lb.dataset.launch); return; }
   const ed = e.target.closest('[data-edit]'); if (ed) return openEdit(ed.dataset.edit);
   const pk = e.target.closest('[data-pick]'); if (pk) { const x = lastResults[+pk.dataset.pick]; if (x && editId) { applyPick(editId, x); toast('표지와 소개를 바꿨어요'); } return; }
   const p = e.target.closest('.poster'); if (!p) return;
@@ -556,9 +558,11 @@ document.addEventListener('drop', e => {
 function seg(group, val, attr = 'data-v') { for (const b of group.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.getAttribute(attr) === String(val))); }
 $('#qKind').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; K = b.dataset.v; G = 'all'; seg($('#qKind'), K); shuffle++; renderRecs(); });
 $('#qGenre').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; G = b.dataset.v; shuffle++; renderRecs(); });
-$('#filters').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; filt = b.dataset.f; seg($('#filters'), filt, 'data-f'); $('#shelfBtn').hidden = !(isAndroid && filt === 'mobile'); renderWall(); });
+$('#filters').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; filt = b.dataset.f; seg($('#filters'), filt, 'data-f'); $('#shelfBtn').hidden = !(isAndroid && !APP && filt === 'mobile'); renderWall(); });
 $('#shelfBtn').addEventListener('click', e => { e.stopPropagation(); location.href = shelfUrl(); });
 $('#shelfBtn2').addEventListener('click', () => { location.href = shelfUrl(); });
+if (isAndroid && !APP) $('#appDl').hidden = false;
+if (APP) $('#shelfBtn2').hidden = true;
 $('#search').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); renderWall(); });
 $('#addType').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; addType = b.dataset.t; seg($('#addType'), addType, 'data-t'); });
 $('#addForm').addEventListener('submit', async e => {
@@ -1531,8 +1535,8 @@ function openImport() {
   imp = null; $('#impText').value = ''; $('#impList').innerHTML = ''; $('#impMsg').textContent = 'AppShelf에서 공유하거나, 내보낸 내용을 붙여넣거나, 파일을 골라 주세요.';
   $('#impGo').disabled = true; $('#impGone').hidden = true; $('#setDlg').classList.remove('on'); $('#impDlg').classList.add('on');
 }
-$('#impBtn').addEventListener('click', openImport);
-$('#impClose').addEventListener('click', () => $('#impDlg').classList.remove('on'));
+$('#impBtn').addEventListener('click', () => { if (!APP) return openImport(); try { startImport(JSON.parse(APP.installedApps() || '[]').map(a => `${a.pkg} ${a.name}`).join('\n')); } catch (e) { openImport(); } });
+$('#impClose').addEventListener('click', () => { $('#impDlg').classList.remove('on'); if (APP && imp && !Array.isArray(apk.apps)) { apk.apps = imp.rows.map(r => r.pkg); saveSettings(true); } });
 $('#impDlg').addEventListener('click', e => { if (e.target.id === 'impDlg') $('#impDlg').classList.remove('on'); });
 $('#impParse').addEventListener('click', () => startImport($('#impText').value));
 $('#impFile').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (f) startImport(await f.text()); });
@@ -1540,16 +1544,52 @@ $('#impOnly').addEventListener('change', e => { if (imp) { imp.gamesOnly = e.tar
 $('#impList').addEventListener('input', e => { const n = e.target.closest('[data-iname]'); if (!n || !imp) return; const r = imp.rows.find(x => x.pkg === n.dataset.iname); if (r) r.name = n.value; });
 $('#impList').addEventListener('change', e => { const c = e.target.closest('[data-ipkg]'); if (!c || !imp || c.matches('[data-iname]')) return; const r = imp.rows.find(x => x.pkg === c.dataset.ipkg); if (r) { r.pick = c.checked; renderImport(); } });
 $('#impGone').addEventListener('click', async e => { if (e.target.id !== 'impDone' || !imp) return; for (const i of imp.gone) await patch(i.id, { status: 'done' }); toast(`${imp.gone.length}개를 다 했음으로 옮겼어요`); imp.gone = []; renderImport(); });
+// 설치된 게임 하나를 내 목록에 담기 (apkvision 게임이면 먼저 담아 둔 항목에 합침). 새로 만든 항목 id를 돌려줌
+async function addInstalled(r, k = 0) {
+  const prev = r.apk && myApk(r.apk);
+  if (prev && !prev.pkg) { await patch(prev.id, { pkg: r.pkg, img: prev.img || r.icon, status: prev.status === 'done' ? 'want' : prev.status, ref: { ...(prev.ref || {}), src: 'apkvision', id: r.apk.id }, upd: Date.now() }); return { merged: prev.id }; }
+  const ag = r.apk, id = newId();
+  await put({ id, title: r.name, type: 'game', sub: 'mobile', pkg: r.pkg, img: r.icon, genres: PLAY_G[r.cat] ? [PLAY_G[r.cat]] : ag && GENRE_VOCAB.mobile.includes(ag.genre) ? [ag.genre] : [], status: 'want', why: '내 폰에 설치된 게임', whyAuto: true, metaAuto: true, time: 1, energy: 1, prog: '', due: '', created: Date.now() - k, ...(ag ? { ref: { src: 'apkvision', id: ag.id }, src: 'apkvision' } : {}) });
+  return { added: id };
+}
 $('#impGo').addEventListener('click', async () => {
   if (!imp) return; const pick = imp.rows.filter(r => r.pick && !r.had); let k = 0;
-  for (const r of pick) {
-    const prev = r.apk && myApk(r.apk); // 추천에서 먼저 담아 둔 apkvision 게임이면 그 항목에 설치 정보만 붙이기
-    if (prev && !prev.pkg) { await patch(prev.id, { pkg: r.pkg, img: prev.img || r.icon, status: prev.status === 'done' ? 'want' : prev.status, ref: { ...(prev.ref || {}), src: 'apkvision', id: r.apk.id }, upd: Date.now() }); continue; }
-    const ag = r.apk;
-    await put({ id: newId(), title: r.name, type: 'game', sub: 'mobile', pkg: r.pkg, img: r.icon, genres: PLAY_G[r.cat] ? [PLAY_G[r.cat]] : ag && GENRE_VOCAB.mobile.includes(ag.genre) ? [ag.genre] : [], status: 'want', why: '내 폰에 설치된 게임', whyAuto: true, metaAuto: true, time: 1, energy: 1, prog: '', due: '', created: Date.now() - k++, ...(ag ? { ref: { src: 'apkvision', id: ag.id }, src: 'apkvision' } : {}) });
-  }
+  for (const r of pick) await addInstalled(r, k++);
+  if (APP) { apk.apps = (imp.rows || []).map(r => r.pkg); saveSettings(true); }
   $('#impDlg').classList.remove('on'); toast(`모바일 게임 ${pick.length}개를 담았어요`);
 });
+/* ---------- 앱 안에서: 설치·삭제를 열 때마다 자동 반영 ----------
+   지난번에 본 패키지 목록(prefs.apk.apps)과 비교해서 새로 깔린 게임은 담고, 지운 게임은 다 했음으로 */
+async function syncInstalled() {
+  if (!APP) return;
+  let list; try { list = JSON.parse(APP.installedApps() || '[]'); } catch (e) { return; }
+  const now = new Set(list.map(a => a.pkg));
+  if (!Array.isArray(apk.apps)) { // 처음: 무엇을 담을지 직접 고르게 (지금 가져오기 창 그대로)
+    return startImport(list.map(a => `${a.pkg} ${a.name}`).join('\n'));
+  }
+  const seen = new Set(apk.apps), fresh = list.filter(a => !seen.has(a.pkg) && !minePkgs().has(a.pkg));
+  const gone = [...minePkgs().values()].filter(i => !now.has(i.pkg) && i.status !== 'done');
+  apk.apps = [...now]; saveSettings(true);
+  if (!fresh.length && !gone.length) return;
+  await loadApk().catch(() => { });
+  const info = fresh.length ? await lookupPlay(fresh.map(a => a.pkg)) : {};
+  const undo = [];
+  let n = 0;
+  for (const a of fresh) {
+    const x = info[a.pkg], r = { pkg: a.pkg, name: (x && x.name) || a.name, icon: x && safeUrl(x.icon) ? x.icon : '', cat: (x && x.cat) || '' };
+    r.apk = apkMatch(a.name) || (x && apkMatch(x.name)); if (r.apk && !r.icon) r.icon = apkOk(r.apk.img);
+    if (!(/^GAME/.test(r.cat) || r.apk || a.game)) continue; // 게임만
+    const res = await addInstalled(r, n++);
+    if (res.added) { undo.push(['del', res.added]); if (!r.icon) { try { const d = APP.appIcon(a.pkg); if (d) { const b = await (await fetch(d)).blob(); setImage(res.added, new File([b], 'icon.png', { type: 'image/png' }), null, true); } } catch (e) { } } }
+    else undo.push(['unpkg', res.merged]);
+  }
+  for (const i of gone) { undo.push(['status', i.id, i.status]); await patch(i.id, { status: 'done', upd: Date.now() }); }
+  const msg = [n ? `새 게임 ${n}개 담음` : '', gone.length ? `지운 게임 ${gone.length}개 다 했음으로` : ''].filter(Boolean).join(' · ');
+  if (msg) toast(msg, '되돌리기', async () => {
+    for (const [t, id, st] of undo) { if (t === 'del') await del(id); else if (t === 'unpkg') await patch(id, { pkg: '' }); else await patch(id, { status: st }); }
+    toast('되돌렸어요');
+  }, 10000);
+}
 // 안드로이드 공유로 들어온 목록 (서비스워커가 잠깐 보관해 둠)
 // 공유로 들어온 텍스트: 네이버 지도 장소면 '같이 시간 나면'에 담기, 아니면 폰 게임 가져오기
 function sharedIn(text) {
@@ -1591,6 +1631,7 @@ async function start() {
   await Promise.all([loadAll(), loadSettings()]); subscribe(); loadAir();
   startOut(sb, user, toast);
   if (location.hash === '#import') { location.hash = ''; await takeShared(); }
+  if (APP) { window.jjamTakeShared = () => { const t = APP.takeShared(); if (t) { route(); sharedIn(t); return true; } return false; }; if (!window.jjamTakeShared()) setTimeout(syncInstalled, 1200); document.addEventListener('visibilitychange', () => { if (!document.hidden) syncInstalled(); }); }
   // 공유 메뉴로 들어온 텍스트 (GET: ./?title=&text=&url=)
   const sp = new URLSearchParams(location.search);
   if (sp.has('text') || sp.has('title')) { const t = [sp.get('title'), sp.get('text'), sp.get('url')].filter(Boolean).join('\n'); history.replaceState(null, '', location.pathname); if (t) { route(); sharedIn(t); } }
@@ -1609,7 +1650,15 @@ async function start() {
     e.preventDefault(); const email = $('#loginEmail').value.trim();
     $('#loginMsg').textContent = '보내는 중…';
     const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } });
-    $('#loginMsg').textContent = error ? '실패: ' + error.message : '메일함을 확인해 주세요. 링크를 누르면 바로 로그인돼요. (이 기기에서 열어 주세요)';
+    $('#loginMsg').textContent = error ? '실패: ' + error.message : APP ? '메일함을 확인해 주세요. 메일에 있는 숫자 코드를 아래에 넣어 주세요.' : '메일함을 확인해 주세요. 링크를 누르면 바로 로그인돼요. 메일에 숫자 코드가 있으면 아래에 넣어도 돼요.';
+    if (!error) { $('#codeRow').hidden = false; $('#loginCode').focus(); }
+  });
+  $('#codeBtn').addEventListener('click', async () => {
+    const email = $('#loginEmail').value.trim(), token = $('#loginCode').value.replace(/\D/g, '');
+    if (!email || token.length < 6) return $('#loginMsg').textContent = '메일의 숫자 코드를 넣어 주세요.';
+    $('#loginMsg').textContent = '확인 중…';
+    const { error } = await sb.auth.verifyOtp({ email, token, type: 'email' });
+    if (error) $('#loginMsg').textContent = '코드가 맞지 않아요: ' + error.message;
   });
 })();
 
