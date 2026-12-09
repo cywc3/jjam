@@ -10,7 +10,7 @@ const SH = { tv: ['#ff5a3c', '#e8433a', '#ff7a45'], game: ['#4a5cff', '#5b3df5',
 const TN = { tv: 'TV', game: '게임', act: '활동' }, TT = { 1: '30분', 2: '2시간', 3: '하루' }, EN = { 1: '가볍게', 2: '보통', 3: '빡세게' };
 const NEXT = { want: 'doing', doing: 'done', done: 'want', paused: 'doing' }, SL = { want: '하고 싶음', doing: '하는 중', done: '다 했음', paused: '하다 말았음' };
 // 종류·장르 (뽑기 기준)
-const KIND = { drama: '드라마', movie: '영화', game: '게임', mobile: '모바일 게임', act: '활동' };
+const KIND = { drama: '시리즈', movie: '영화', game: '게임', mobile: '모바일 게임', act: '활동' };
 const kindOf = it => it.type === 'game' ? (it.sub === 'mobile' ? 'mobile' : 'game') : it.type === 'act' ? 'act' : (it.sub || (it.ref?.type === 'movie' ? 'movie' : 'drama'));
 const TMDB_G = { 28: '액션', 12: '모험', 16: '애니메이션', 35: '코미디', 80: '범죄', 99: '다큐', 18: '드라마', 10751: '가족', 14: '판타지', 36: '역사', 27: '공포', 10402: '음악', 9648: '미스터리', 10749: '로맨스', 878: 'SF', 53: '스릴러', 10752: '전쟁', 37: '서부', 10759: '액션', 10762: '키즈', 10763: '시사', 10764: '예능', 10765: 'SF', 10766: '드라마', 10767: '예능', 10768: '전쟁', 10770: '드라마' };
 const RAWG_G = { action: '액션', adventure: '어드벤처', 'role-playing-games-rpg': 'RPG', strategy: '전략', shooter: '슈팅', puzzle: '퍼즐', racing: '레이싱', sports: '스포츠', simulation: '시뮬레이션', platformer: '플랫폼', fighting: '격투', arcade: '아케이드', casual: '캐주얼', indie: '인디', family: '가족', 'board-games': '보드', card: '카드', educational: '교육', 'massively-multiplayer': 'MMO' };
@@ -570,7 +570,7 @@ $('#sPwBtn').addEventListener('click', async () => {
 if (isAndroid && !APP) $('#appDl').hidden = false;
 if (APP) $('#shelfBtn2').hidden = true;
 $('#search').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); renderWall(); });
-const ADD_PH = { tv: '보고 싶은 드라마·영화 제목 — Enter', game: '하고 싶은 게임 제목 — Enter', mobile: '모바일 게임 제목 — Enter', act: '하고 싶은 활동 — Enter' };
+const ADD_PH = { tv: '보고 싶은 시리즈·영화 제목 — Enter', game: '하고 싶은 게임 제목 — Enter', mobile: '모바일 게임 제목 — Enter', act: '하고 싶은 활동 — Enter' };
 $('#addKind').addEventListener('change', e => { // 입력칸 왼쪽 종류: 추천 검색 대상과 담기는 종류가 바뀜
   addType = e.target.value; $('#addInput').placeholder = ADD_PH[addType];
   if ($('#addInput').value.trim()) $('#addInput').dispatchEvent(new Event('input')); else closeSug();
@@ -968,7 +968,7 @@ const LOADERS = {
 };
 const SECS = [
   { k: 'nf', g: 'tv', b: '넷플릭스 Top 10', t: '넷플릭스 한국 Top 10', s: '넷플릭스 공식 주간 순위' },
-  { k: 'kdrama', g: 'tv', b: '한국 드라마·예능', t: '한국 드라마·예능 인기', s: '최근 2년 한국 작품 인기순' },
+  { k: 'kdrama', g: 'tv', b: '한국 시리즈·예능', t: '한국 시리즈·예능 인기', s: '최근 2년 한국 작품 인기순' },
   { k: 'kmovie', g: 'tv', b: '한국 영화', t: '한국 영화 인기', s: '최근 2년 한국 영화 인기순' },
   { k: 'taste', g: 'tv', b: '내 취향', t: '내 취향 · 지금 국내에서 뜨는 것 중', s: '키노라이츠 통합·OTT별·박스오피스 순위에서 내 목록 장르와 맞는 순' },
   { k: 'trend', g: 'tv', b: '전 세계 화제', t: '이번 주 전 세계 화제', s: 'TMDB 트렌딩' },
@@ -1004,7 +1004,7 @@ async function loadOtt(key, mode = 'new') {
 }
 // 키노라이츠 랭킹: 함수가 순위·한글 제목만 넘겨주고, 표지·볼 곳은 TMDB에서 맞춰 붙임
 const KINO_SLUG = { netflix: 'netflix', disney: 'disneyplus', coupang: 'coupangplay', tving: 'tving', wavve: 'wavve', watcha: 'watcha' };
-// 키노라이츠는 드라마/영화 구분을 주지 않아서, TMDB에서 둘 다 찾아보고 종류까지 알아냄.
+// 키노라이츠 순위에는 시리즈/영화 구분이 같이 옴 → TMDB에서도 그 종류로만 찾음 (구분이 없으면 둘 다 찾아봄).
 // "굿파트너 2", "○○ 시즌2"처럼 시즌 번호가 붙은 제목은 번호를 뗀 제목으로도 찾음.
 // 키노라이츠 제목 → TMDB 작품: 브라우저에 저장해 두고 다시 찾지 않음 (찾은 건 7일, 못 찾은 건 1일)
 const mkCache = (() => { try { return JSON.parse(localStorage.getItem('jjam-mk2') || '{}'); } catch (e) { return {}; } })();
@@ -1013,18 +1013,19 @@ function mkPut(k, x) {
   mkCache[k] = { t: Date.now(), x: x && { id: x.id, media_type: x.media_type, title: x.title, name: x.name, release_date: x.release_date, first_air_date: x.first_air_date, poster_path: x.poster_path, overview: (x.overview || '').slice(0, 300), genre_ids: x.genre_ids, original_language: x.original_language } };
   clearTimeout(mkSave); mkSave = setTimeout(() => { try { const keep = Object.entries(mkCache).filter(([, v]) => Date.now() - v.t < 7 * 864e5).slice(-1500); localStorage.setItem('jjam-mk2', JSON.stringify(Object.fromEntries(keep))); } catch (e) { } }, 500);
 }
-async function matchKo(title) {
-  const ck = norm(title), hit = mkCache[ck];
+async function matchKo(title, type) {
+  const ck = (type ? type + ':' : '') + norm(title), hit = mkCache[ck];
   if (hit && Date.now() - hit.t < (hit.x ? 7 : 1) * 864e5) return hit.x;
-  const m = await matchKo0(title); mkPut(ck, m); return m;
+  const m = await matchKo0(title, type); mkPut(ck, m); return m;
 }
-async function matchKo0(title) {
+async function matchKo0(title, type) {
   const variants = [title];
   const stripped = title.replace(/\s*(?:시즌\s*\d+|season\s*\d+|\d+기|:?\s*파트\s*\d+|part\s*\d+|\d+)\s*$/i, '').trim();
   if (stripped && stripped !== title) variants.push(stripped);
   let best = null, bs = -1;
   for (const v of variants) {
-    const r = (await tmdb(`/search/multi?query=${encodeURIComponent(v)}&language=ko-KR`)).results || [];
+    const r = type ? ((await tmdb(`/search/${type}?query=${encodeURIComponent(v)}&language=ko-KR`)).results || []).map(x => ({ ...x, media_type: type }))
+      : (await tmdb(`/search/multi?query=${encodeURIComponent(v)}&language=ko-KR`)).results || [];
     for (const x of r.slice(0, 10)) {
       if (x.media_type !== 'tv' && x.media_type !== 'movie') continue;
       const sc = similar(x.name || x.title, v) * 100 + (x.original_language === 'ko' ? 8 : 0) + Math.min(5, (x.popularity || 0) / 20) + (v === title ? 2 : 0);
@@ -1039,8 +1040,9 @@ async function loadKino(ch, ottKey) {
   await Promise.all(d.items.map(async x => {
     let it;
     let err = false;
-    try { const m = await matchKo(x.title); if (m) it = tmdbItem(m, m.media_type); } catch (e) { err = true; }
-    it ||= { matchErr: err, src: 'kino', type: 'tv', kindUnknown: true, id: x.kinoId, title: x.title, year: '', img: '', big: '', overview: '', desc: '', genre_ids: [], where: [] };
+    const kt = d.typed && (x.type === 'movie' || x.type === 'tv') ? x.type : null; // 키노라이츠 작품 페이지에서 받아 온 종류 (예전 함수면 null)
+    try { const m = await matchKo(x.title, kt); if (m) it = tmdbItem(m, m.media_type); } catch (e) { err = true; }
+    it ||= { matchErr: err, src: 'kino', type: kt || 'tv', kindUnknown: !kt, id: x.kinoId, title: x.title, year: '', img: '', big: '', overview: '', desc: '', genre_ids: [], where: [] };
     it.title = x.title; // 키노라이츠 한글 제목 그대로
     it.rank = `${x.rank}위`; it.order = x.rank;
     const mv = x.isNew ? 'NEW' : x.delta > 0 ? `▲${x.delta}` : x.delta < 0 ? `▼${-x.delta}` : '';
@@ -1118,7 +1120,7 @@ const groups = () => {
     items: [...(KINO_SLUG[k] ? [{ k: `kino:${KINO_SLUG[k]}:${k}`, b: '키노라이츠 순위' }] : []), ...(k === 'netflix' ? [{ k: 'nf', b: '공식 Top 10' }] : []), { k: `ott:${k}:new`, b: '최신작' }, { k: `ott:${k}:all`, b: '전체 인기' }]
   }));
   return [...ott,
-    { id: 'korea', g: 'tv', b: '한국 전체', items: [{ k: 'kino:kino:', b: '통합 순위' }, { k: 'kino:boxoffice:', b: '박스오피스' }, ...(subs().includes('netflix') ? [] : [{ k: 'nf', b: '넷플릭스 Top 10' }]), { k: 'kdrama', b: '한국 드라마·예능' }, { k: 'kmovie', b: '한국 영화' }] },
+    { id: 'korea', g: 'tv', b: '한국 전체', items: [{ k: 'kino:kino:', b: '통합 순위' }, { k: 'kino:boxoffice:', b: '박스오피스' }, ...(subs().includes('netflix') ? [] : [{ k: 'nf', b: '넷플릭스 Top 10' }]), { k: 'kdrama', b: '한국 시리즈·예능' }, { k: 'kmovie', b: '한국 영화' }] },
     { id: 'taste', g: 'tv', b: '내 취향', items: [{ k: 'taste', b: '지금 뜨는 것 중' }] },
     { id: 'gpg', g: 'game', b: '게임패스', items: [{ k: 'gpHot', b: '인기작' }, { k: 'gp', b: '최근 출시' }] },
     { id: 'steam', g: 'game', b: '스팀', items: [{ k: 'steamTop', b: '최다 플레이' }, { k: 'steamSell', b: '최고 판매' }] },
@@ -1246,12 +1248,15 @@ function renderDiscover() {
   if (!dData || !dData.L[sec.k] && !dData.errs[sec.k]) { $('#dLists').innerHTML = `<section class="dsec"><h2>${sec.t}<small>불러오는 중…</small></h2></section>`; return; }
   let list = dData.L[sec.k] || [];
   if (list.some(i => i.type !== 'game')) { list.forEach(applyKino); if (!sec.k.startsWith('kino:') && sec.k !== 'taste') warmKino(); }
+  const tvSec = groupOf(dSec)?.g === 'tv' || list.some(i => i.type !== 'game');
+  $('#dKind').hidden = !tvSec;
+  if (tvSec && dKind !== 'all') list = list.filter(i => i.type === dKind);
   if (dOnlyMine) list = list.filter(avail);
   if (dHideSeen) list = list.filter(i => !(i.type !== 'game' && seenOf(i.title)?.exact));
   const sub = sec.k === 'nf' && dData.nfWeek ? `${sec.s} · ${dData.nfWeek} 주` : sec.s;
   const empty = dData.errs[sec.k] ? esc(dData.errs[sec.k])
     : (sec.k === 'taste' || sec.k === 'tasteG') && !(dData.L[sec.k] || []).length ? '목록에 작품을 담고 "하는 중"이나 "다 했음"으로 바꾸면 비슷한 걸 찾아드려요.'
-    : dOnlyMine ? '내 구독에서 볼 수 있는 작품이 없어요.' : '보여줄 작품이 없어요.';
+    : dOnlyMine ? '내 구독에서 볼 수 있는 작품이 없어요.' : dKind !== 'all' ? `이 순위에는 ${dKind === 'movie' ? '영화' : '시리즈'}가 없어요.` : '보여줄 작품이 없어요.';
   $('#dLists').innerHTML = `<section class="dsec"><h2>${sec.t}<small>${sub}</small></h2>${list.length ? `<div class="dgrid ${list.every(i => i.type === 'game') ? 'games' : ''}">${list.map((it, i) => dcard(it, i + 1)).join('')}</div>` : `<p class="dmsg">${empty}</p>`}</section>`;
 }
 function openDiscover() {
@@ -1419,6 +1424,10 @@ $('#subs').addEventListener('click', e => {
 });
 $('#dOnlyMine').addEventListener('change', e => { dOnlyMine = e.target.checked; renderDiscover(); });
 let dHideSeen = false;
+// 요즘 뜨는 것: 전체 / 시리즈 / 영화 (기기에 기억)
+let dKind = (() => { try { return localStorage.getItem('jjam-dkind') || 'all'; } catch (e) { return 'all'; } })();
+seg($('#dKind'), dKind, 'data-v');
+$('#dKind').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; dKind = b.dataset.v; seg($('#dKind'), dKind, 'data-v'); try { localStorage.setItem('jjam-dkind', dKind); } catch (er) { } renderDiscover(); });
 $('#dHideSeen').addEventListener('change', e => { dHideSeen = e.target.checked; renderDiscover(); });
 function syncWatchaNote() { $('#wNote').textContent = watcha?.length ? `${watcha.length}개 저장됨 · 요즘 뜨는 것에 "봤음"으로 표시해요${watcha.some(r => r[4]) ? '' : ' · CSV를 한 번 다시 가져오면 "왓챠피디아에도 남기기"가 작품 페이지로 바로 열려요'}` : '아직 없어요'; $('#wClear').hidden = !watcha?.length; }
 $('#wFile').addEventListener('change', async e => {

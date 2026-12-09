@@ -71,7 +71,7 @@
     <div class="ask">
       <div>
         <div class="q" id="qKind" role="group" aria-label="종류"><b>뭐 할까?</b>
-          <button class="chip" data-v="all" aria-pressed="true">아무거나</button><button class="chip" data-v="drama" aria-pressed="false">드라마</button><button class="chip" data-v="movie" aria-pressed="false">영화</button><button class="chip" data-v="game" aria-pressed="false">게임</button><button class="chip" data-v="mobile" aria-pressed="false">모바일 게임</button><button class="chip" data-v="act" aria-pressed="false">활동</button></div>
+          <button class="chip" data-v="all" aria-pressed="true">아무거나</button><button class="chip" data-v="drama" aria-pressed="false">시리즈</button><button class="chip" data-v="movie" aria-pressed="false">영화</button><button class="chip" data-v="game" aria-pressed="false">게임</button><button class="chip" data-v="mobile" aria-pressed="false">모바일 게임</button><button class="chip" data-v="act" aria-pressed="false">활동</button></div>
         <div class="q" id="qGenre" role="group" aria-label="장르" hidden></div>
       </div>
       <button class="pick" id="pickBtn">오늘 뭐하지? 하나만 뽑아줘</button>
@@ -94,7 +94,7 @@
   <div class="wrap">
     <div class="head"><h2 id="h-wall">보고 싶고 하고 싶은 것</h2>
       <div class="filters" id="filters">
-        <button class="chip" data-f="all" aria-pressed="true">전체</button><button class="chip" data-f="drama" aria-pressed="false">드라마</button><button class="chip" data-f="movie" aria-pressed="false">영화</button><button class="chip" data-f="game" aria-pressed="false">게임</button><button class="chip" data-f="mobile" aria-pressed="false">모바일 게임</button><button class="chip" data-f="act" aria-pressed="false">활동</button><a class="chip" id="shelfBtn" role="button" hidden title="AppShelf를 열어 목록을 짬 나면으로 공유하면 새 게임만 골라 담아요">↻ 폰 목록 새로고침</a>
+        <button class="chip" data-f="all" aria-pressed="true">전체</button><button class="chip" data-f="drama" aria-pressed="false">시리즈</button><button class="chip" data-f="movie" aria-pressed="false">영화</button><button class="chip" data-f="game" aria-pressed="false">게임</button><button class="chip" data-f="mobile" aria-pressed="false">모바일 게임</button><button class="chip" data-f="act" aria-pressed="false">활동</button><a class="chip" id="shelfBtn" role="button" hidden title="AppShelf를 열어 목록을 짬 나면으로 공유하면 새 게임만 골라 담아요">↻ 폰 목록 새로고침</a>
         <input class="search" id="search" type="search" placeholder="찾기" aria-label="찾기">
       </div>
     </div>
@@ -117,6 +117,7 @@
       <div class="subsnote" id="subsNote" hidden></div>
       <div class="dtabs" id="dTabs" role="tablist" aria-label="추천 카테고리"></div>
       <div class="dfilters">
+        <div class="seg dkind" id="dKind" role="group" aria-label="시리즈·영화"><button type="button" data-v="all" aria-pressed="true">전체</button><button type="button" data-v="tv" aria-pressed="false">시리즈</button><button type="button" data-v="movie" aria-pressed="false">영화</button></div>
         <label class="check"><input type="checkbox" id="dOnlyMine"> 내 구독에서 볼 수 있는 것만</label><label class="check"><input type="checkbox" id="dHideSeen"> 본 작품 숨기기</label>
       </div>
     </div>
@@ -177,14 +178,14 @@
         <button type="button" class="chip" id="fNoImg">표지 빼기</button>
       </div>
     </div>
-    <div class="fld"><span>종류</span><div class="segs" data-k="kind"><button type="button" class="chip" data-v="drama">드라마</button><button type="button" class="chip" data-v="movie">영화</button><button type="button" class="chip" data-v="game">게임</button><button type="button" class="chip" data-v="mobile">모바일 게임</button><button type="button" class="chip" data-v="act">활동</button></div></div>
+    <div class="fld"><span>종류</span><div class="segs" data-k="kind"><button type="button" class="chip" data-v="drama">시리즈</button><button type="button" class="chip" data-v="movie">영화</button><button type="button" class="chip" data-v="game">게임</button><button type="button" class="chip" data-v="mobile">모바일 게임</button><button type="button" class="chip" data-v="act">활동</button></div></div>
     <div class="fld"><span>장르 <small class="mute">여러 개 골라도 돼요</small></span><div class="segs" id="fGenres"></div></div>
     
     <div class="fld"><span>목록 <small class="mute">바꾸면 그쪽으로 옮겨져요</small></span><div class="segs" data-k="list"><button type="button" class="chip" data-v="mine">내 목록</button><button type="button" class="chip" data-v="together">같이 보는 목록</button></div></div>
     <div class="fld"><span>상태</span><div class="segs" data-k="status"><button type="button" class="chip" data-v="want">하고 싶음</button><button type="button" class="chip" data-v="doing">하는 중</button><button type="button" class="chip" data-v="done">다 했음</button><button type="button" class="chip" data-v="paused">하다 말았음</button></div></div>
     <div class="fld"><span>별점</span><div class="stars" id="fStars"></div><a class="chip" id="fWatcha" target="_blank" rel="noopener" hidden style="text-decoration:none;align-self:flex-start;margin-top:6px">왓챠피디아에도 남기기 ↗</a></div>
     <label class="fld"><span>왜 보고 싶었더라?</span><textarea id="fWhy" placeholder="누가 추천했는지, 뭐에 끌렸는지"></textarea></label>
-    <div class="fld" id="fAirBox" hidden><span>방송 요일 <small class="mute">매주 나오는 예능·드라마</small></span><div class="segs" id="fDays"></div><div class="segs" style="margin-top:6px"><a class="chip" id="fNaver" target="_blank" rel="noopener" style="text-decoration:none">네이버 방송정보 ↗</a><button type="button" class="chip" id="fSkip" hidden>이번 주 결방이었어요 → 다음 주로</button></div></div>
+    <div class="fld" id="fAirBox" hidden><span>방송 요일 <small class="mute">매주 나오는 예능·시리즈</small></span><div class="segs" id="fDays"></div><div class="segs" style="margin-top:6px"><a class="chip" id="fNaver" target="_blank" rel="noopener" style="text-decoration:none">네이버 방송정보 ↗</a><button type="button" class="chip" id="fSkip" hidden>이번 주 결방이었어요 → 다음 주로</button></div></div>
     <p class="mute small" id="fAir" hidden></p>
     <div class="row2">
       <label class="fld"><span>어디까지 했나</span><input id="fProg" placeholder="예: 8화, 2막 보스 앞"></label>
@@ -199,7 +200,7 @@
   <form class="sheet" id="setForm" autocomplete="off">
     <h2 id="setT">설정</h2>
     <p class="mute small">키는 내 계정에만 저장되고 레포에는 들어가지 않아요.</p>
-    <label class="fld"><span>TMDB API 읽기 액세스 토큰 <small class="mute">드라마·영화 표지</small></span><input id="sTmdb" placeholder="eyJhbGciOi…"></label>
+    <label class="fld"><span>TMDB API 읽기 액세스 토큰 <small class="mute">시리즈·영화 표지</small></span><input id="sTmdb" placeholder="eyJhbGciOi…"></label>
     <div class="fld"><span>앱 로그인용 비밀번호 <small class="mute">안드로이드 앱에서 메일 없이 로그인</small></span><div class="coderow"><input id="sPw" type="password" autocomplete="new-password" placeholder="6자 이상"><button type="button" class="chip" id="sPwBtn">비밀번호 정하기</button></div></div>
     <label class="fld"><span>RAWG API 키 <small class="mute">게임 표지</small></span><input id="sRawg" placeholder="32자리 키"></label>
     <label class="check"><input type="checkbox" id="sAuto"> 새로 담을 때 표지·정보 자동으로 채우기</label>

@@ -73,7 +73,7 @@ const netflix = () => cached('nf', 12 * 3600e3, async () => {
 
 /* 키노라이츠 랭킹 — 공개 랭킹 페이지(robots.txt 허용 경로)의 HTML에 담긴 상위 순위만 읽음. 하루 수 회 이하. */
 const KINO_CH = new Set(['kino', 'boxoffice', 'netflix', 'tving', 'coupangplay', 'wavve', 'disneyplus', 'watcha']);
-const kino = (ch: string) => cached('kino:' + ch, 6 * 3600e3, async () => {
+const kino = (ch: string) => cached('kino2:' + ch, 6 * 3600e3, async () => {
   if (!KINO_CH.has(ch)) throw new Error('unknown channel');
   const r = await fetch(`https://kinolights.com/ranking/${ch}`, { headers: { 'User-Agent': 'Mozilla/5.0 (personal watchlist; jjam)', 'Accept-Language': 'ko-KR' } });
   if (!r.ok) throw new Error('kinolights ' + r.status);
@@ -88,14 +88,17 @@ const kino = (ch: string) => cached('kino:' + ch, 6 * 3600e3, async () => {
     seen.add(head[2]);
     const delta = c.match(/"delta":(-?\d+|null)/), isNew = c.match(/"isNew":(true|false)/);
     items.push({
-      rank: items.length + 1, kinoId: head[2], type: /movie/i.test(head[1]) ? 'movie' : 'tv',
+      rank: items.length + 1, kinoId: head[2], type: '',
       title: title[1].replace(/\\u([0-9a-f]{4})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))),
       delta: delta && delta[1] !== 'null' ? +delta[1] : null, isNew: isNew?.[1] === 'true',
     });
     if (items.length >= 30) break;
   }
   if (!items.length) throw new Error('kinolights: 순위를 읽지 못했어요 (페이지 구조 변경?)');
-  return { ch, updated: new Date().toISOString(), items };
+  // 순위 페이지엔 시리즈/영화 구분이 없어서 작품 페이지(12시간 캐시, '볼 수 있는 곳'과 같이 씀)에서 받아 둠
+  const kt = await kinoTitles(items.map(x => (x as { kinoId: string }).kinoId));
+  for (const x of items as { kinoId: string; type: string }[]) x.type = (kt[x.kinoId] as { kind?: string } | undefined)?.kind || '';
+  return { ch, updated: new Date().toISOString(), typed: true, items };
 });
 
 /* 플레이스토어 앱 정보 — 패키지 이름으로 이름·아이콘·카테고리 조회 (폰 게임 가져오기용) */
@@ -172,7 +175,7 @@ const steam = () => cached('st2', 6 * 3600e3, async () => {
 // 작품 페이지(robots 허용)의 '보러가기' 링크 주소로 서비스 판별. 모르는 곳(시리즈온·구글플레이 등)은 대여·구매로
 const KT_HOST: [RegExp, string][] = [[/netflix\.com/, 'netflix'], [/tving\.com/, 'tving'], [/coupangplay\.com/, 'coupang'], [/wavve\.com/, 'wavve'], [/disneyplus\.com/, 'disney'], [/watcha\.com/, 'watcha'], [/tv\.apple\.com/, 'apple'], [/primevideo\.com|amazon\.com/, 'prime'], [/cgv\.co\.kr|lottecinema\.co\.kr|megabox\.co\.kr/, 'theater']];
 // 작품 페이지에 함께 오는 데이터(vodOfferItems·contentTheaters)에서 한국 OTT·극장·공개 예정일·포스터를 읽음
-const kinoTitle = (id: string) => cached('kt2:' + id, 12 * 3600e3, async () => {
+const kinoTitle = (id: string) => cached('kt3:' + id, 12 * 3600e3, async () => {
   const r = await fetch(`https://kinolights.com/title/${id}`, { headers: { 'User-Agent': 'Mozilla/5.0 (personal watchlist; jjam)', 'Accept-Language': 'ko-KR' } });
   if (!r.ok) throw new Error('kinolights ' + r.status);
   const h = await r.text(), k = new Set<string>(), soon: { k: string; d: string }[] = []; let rent = false, theater = false;
@@ -193,7 +196,9 @@ const kinoTitle = (id: string) => cached('kt2:' + id, 12 * 3600e3, async () => {
   // 첫 posterImage가 이 작품 포스터. 작은 크기로 받는 주소로 바꿈
   const pm = h.match(/posterImage\\*":\{[^}]{0,200}pathUrl\\*":\\*"(https:\/\/file\.kinolights\.com\/original\/[^"\\]+)/);
   const img = pm ? pm[1].replace('https://file.kinolights.com/original/', 'https://file-dit.kinolights.com/fit-in/384x0/original/') : '';
-  return { k: [...k], rent, soon, img };
+  // 시리즈/영화: 작품 페이지의 회차 수(episodeCount)가 1 이상이면 시리즈
+  const ep = +((h.match(/episodeCount\\*":(\d+)/) || [])[1] || 0);
+  return { k: [...k], rent, soon, img, kind: ep > 0 ? 'tv' : 'movie' };
 });
 async function kinoTitles(ids: string[]) {
   const list = [...new Set(ids.filter(x => /^\d+$/.test(x)))].slice(0, 40), out: Record<string, unknown> = {};
