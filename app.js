@@ -1641,6 +1641,22 @@ async function start() {
 }
 (async () => {
   if (!SUPABASE_URL || !SUPABASE_KEY) { $('#setupGate').hidden = false; return; }
+  // 앱에서 보낸 로그인 메일의 링크는 크롬에서 열림 → 로그인 정보를 앱으로 넘겨줌 (메일 문구를 못 고쳐도 앱 로그인이 되게)
+  if (isAndroid && !APP && /access_token=/.test(location.hash)) {
+    const auth = location.hash.slice(1), fromApp = new URLSearchParams(location.search).get('app') === '1';
+    const toApp = fromApp || await new Promise(res => {
+      $('#loginGate').hidden = false; $('#loginForm').hidden = true; $('#appHand').hidden = false;
+      $('#appHandGo').onclick = () => res(true); $('#appHandStay').onclick = () => res(false);
+    });
+    if (toApp) {
+      history.replaceState(null, '', location.pathname);
+      location.href = `intent://login?a=${encodeURIComponent(auth)}#Intent;scheme=jjam;package=io.github.cywc3.jjam;end`;
+      $('#loginGate').hidden = false; $('#loginForm').hidden = true; $('#appHand').hidden = false;
+      $('#appHand').innerHTML = '<div class="logo disp"><i></i>짬 나면</div><h1>앱에서 로그인했어요.</h1><p class="mute">이 창은 닫아도 돼요.</p>';
+      return;
+    }
+    $('#appHand').hidden = true; $('#loginForm').hidden = false; $('#loginGate').hidden = true;
+  }
   sb = createClient(SUPABASE_URL, SUPABASE_KEY);
   const { data: { session } } = await sb.auth.getSession();
   if (session) { user = session.user; start(); }
@@ -1649,9 +1665,9 @@ async function start() {
   $('#loginForm').addEventListener('submit', async e => {
     e.preventDefault(); const email = $('#loginEmail').value.trim();
     $('#loginMsg').textContent = '보내는 중…';
-    const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } });
-    $('#loginMsg').textContent = error ? '실패: ' + error.message : APP ? '메일함을 확인해 주세요. 메일에 있는 숫자 코드를 아래에 넣어 주세요.' : '메일함을 확인해 주세요. 링크를 누르면 바로 로그인돼요. 메일에 숫자 코드가 있으면 아래에 넣어도 돼요.';
-    if (!error) { $('#codeRow').hidden = false; $('#loginCode').focus(); }
+    const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname + (APP ? '?app=1' : '') } });
+    $('#loginMsg').textContent = error ? '실패: ' + error.message : APP ? '메일함을 확인해 주세요. 메일의 링크를 누르면 크롬이 잠깐 열렸다가 이 앱으로 돌아와 로그인돼요.' : '메일함을 확인해 주세요. 링크를 누르면 바로 로그인돼요. 메일에 숫자 코드가 있으면 아래에 넣어도 돼요.';
+    if (!error) $('#codeRow').hidden = false;
   });
   $('#codeBtn').addEventListener('click', async () => {
     const email = $('#loginEmail').value.trim(), token = $('#loginCode').value.replace(/\D/g, '');
