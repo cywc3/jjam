@@ -48,6 +48,7 @@ const genresRawg = slugs => [...new Set((slugs || []).map(g => RAWG_G[g]).filter
 
 const items = new Map();
 let sb = null, user = null, settings = { tmdb: '', rawg: '', auto: true };
+let loadingP = null;
 let addType = 'tv', filt = 'all', q = '', K = 'all', G = 'all', shuffle = 0, editId = null, pSrc = 'tv';
 
 const pad = n => String(n).padStart(2, '0');
@@ -67,7 +68,7 @@ function poster(it, extra = '') {
   else if (it.status === 'paused') due = '<span class="tag">하다 말았음</span>';
   else if (dd !== null && it.status !== 'done') due = dd < 0 ? '<span class="tag due">기한 지남</span>' : dd <= 30 ? `<span class="tag due">${dd === 0 ? '오늘까지' : 'D-' + dd}</span>` : '';
   const pl = it.pkg && /^[\w.]+$/.test(it.pkg) && isAndroid ? `<button class="plus" data-launch="${esc(it.pkg)}" aria-label="${esc(it.title)} 실행">▶ 실행</button>`
-    : it.file && APP?.openComic ? `<button class="plus" data-comic="${esc(it.id)}" aria-label="${esc(it.title)} 읽기">▶ 읽기</button>`
+    : it.file && APP?.openComic ? `<button class="plus" data-comic="${esc(it.id)}" aria-label="${esc(it.title)} 읽기">▶ ${it.files?.length > 1 ? esc(((it.prog || '').match(/\d+\s*권/) || ['1권'])[0]) : '읽기'}</button>`
     : it.status === 'doing' && (it.type === 'tv' || it.type === 'comic') ? `<button class="plus" data-plus="${esc(it.id)}" aria-label="${esc(it.title)} 다음 ${it.sub === 'book' ? '권' : '화'} 봤음">+1${it.sub === 'book' ? '권' : '화'}</button>` : '';
   return `<div class="poster ${u ? 'img' : ''} ${extra}" role="button" tabindex="0" data-id="${esc(it.id)}" aria-label="${esc(it.title)}, ${SL[it.status]}. 탭하면 ${SL[NEXT[it.status]]}로" style="${bg}">
     <svg class="gl" aria-hidden="true"><use href="#g-${esc(vis(it))}"/></svg>
@@ -232,7 +233,7 @@ function subscribe() {
       else if (p.new?.data) { const cur = items.get(p.new.id); if (!cur || (p.new.data.upd || 0) >= (cur.upd || 0)) items.set(p.new.id, { ...p.new.data, id: p.new.id }); }
       render(); saveCache();
     }).subscribe();
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadAll(); loadAir(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadingP = loadAll(); loadAir(); } });
 }
 async function loadSettings() {
   const { data } = await sb.from('settings').select('*').eq('user_id', user.id).maybeSingle();
@@ -559,7 +560,7 @@ document.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - sx, e
 document.addEventListener('contextmenu', e => { const p = e.target.closest('.poster'); if (!p) return; e.preventDefault(); cancelLp(); if (Date.now() - lpAt > 800) openEdit(p.dataset.id); });
 document.addEventListener('click', e => {
   const pb = e.target.closest('[data-plus]'); if (pb) { e.stopPropagation(); return bump(pb.dataset.plus); }
-  const cb = e.target.closest('[data-comic]'); if (cb) { e.stopPropagation(); const ci = items.get(cb.dataset.comic); if (ci && !APP.openComic(ci.file)) toast('파일을 찾지 못했어요 (옮기거나 지웠나요?)'); return; }
+  const cb = e.target.closest('[data-comic]'); if (cb) { e.stopPropagation(); const ci = items.get(cb.dataset.comic); if (ci && !APP.openComic(comicPath(ci))) toast('파일을 찾지 못했어요 (옮기거나 지웠나요?)'); return; }
   const lb = e.target.closest('[data-launch]'); if (lb) { e.stopPropagation(); if (APP) APP.launch(lb.dataset.launch); else location.href = launchUrl(lb.dataset.launch); return; }
   const ed = e.target.closest('[data-edit]'); if (ed) return openEdit(ed.dataset.edit);
   const pk = e.target.closest('[data-pick]'); if (pk) { const x = lastResults[+pk.dataset.pick]; if (x && editId) { applyPick(editId, x); toast('표지와 소개를 바꿨어요'); } return; }
@@ -1595,38 +1596,78 @@ function seenDialog(key) {
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-dw]'); if (b) { e.preventDefault(); e.stopPropagation(); seenDialog(b.dataset.dw); } }, true);
 /* ---------- 만화책: 앱 안에서 Download 폴더(하위 폴더 포함)의 압축파일을 목록으로 ----------
-   압축파일 하나 = 작품 하나. 처음엔 고르게 하고, 그다음부터 새 파일은 자동으로 담고 지운 파일은 다 했음으로 */
+   한 압축파일에 통째로 든 작품은 파일 하나가 작품 하나, "원피스 01권.zip · 02권.zip"처럼 권별 파일은 같은 폴더에서 이름으로 묶어 한 작품.
+   처음엔 고르게 하고, 그다음부터 새 파일은 자동으로 담거나 그 작품에 붙이고, 다 지워진 작품은 다 했음으로 */
 const comicTitle = n => n.replace(/\.(zip|cbz|rar|cbr|7z|cb7)$/i, '').replace(/[\[\(【].*?[\]\)】]/g, ' ').replace(/[_]+/g, ' ')
   .replace(/\d+\s*[-~]\s*\d+\s*권?|전?\s*\d+\s*권/g, ' ').replace(/(^|\s)(완결|완|full|scan|스캔)(?=\s|$)/gi, ' ').replace(/\s+/g, ' ').trim() || n;
-async function comicCover(id, path) { // 권 수·첫 장 표지 (백그라운드)
+// 작품 이름: 끝의 권 번호(01, v02, vol.3, 제4권)까지 떼고, 남는 게 없으면 폴더 이름
+function comicSeries(f) {
+  const t = comicTitle(f.name).replace(/[\s._-]*(?:v|vol\.?|제)?\s*\d{1,4}\s*(?:권|화|부)?$/i, '').trim();
+  return t && !/^\d+$/.test(t) ? t : (f.dir || '').split('/').pop() || comicTitle(f.name);
+}
+const comicKey = f => (f.dir || '') + '|' + norm(comicSeries(f));
+const natCmp = (a, b) => a.localeCompare(b, 'ko', { numeric: true });
+const filesOf = it => it.files?.length ? it.files : it.file ? [it.file] : [];
+const dirOf = it => it.cdir ?? (it.why?.startsWith('폰 Download/') ? it.why.slice(12) : '');
+// 파일 목록을 작품별로 묶기: [{key, title, dir, files:[path…], size}]
+function comicGroups(files) {
+  const m = new Map();
+  for (const f of files) { const k = comicKey(f); const g = m.get(k) || { key: k, title: comicSeries(f), dir: f.dir, files: [], size: 0 }; g.files.push(f.path); g.size += f.size || 0; m.set(k, g); }
+  for (const g of m.values()) g.files.sort(natCmp);
+  return [...m.values()];
+}
+async function comicCover(id) { // 권 수·첫 장 표지 (백그라운드)
   try {
-    const d = JSON.parse(APP.comicInfo(path) || '{}'); const it = items.get(id); if (!it) return;
-    if (d.vols) await patch(id, { vols: d.vols });
-    if (d.cover && !it.img) { const b = await (await fetch(d.cover)).blob(); await setImage(id, new File([b], 'cover.jpg', { type: 'image/jpeg' }), null, true); }
+    const it = items.get(id); if (!it) return; const fs = filesOf(it);
+    const d = JSON.parse(APP.comicInfo(fs[0]) || '{}');
+    const cur = items.get(id), n = filesOf(cur || it).length, vols = n > 1 ? n : d.vols; // 그사이 새 권이 붙었을 수 있어 다시 셈
+    if (cur && vols && vols !== cur.vols) await patch(id, { vols });
+    if (d.cover && !items.get(id)?.img) { const b = await (await fetch(d.cover)).blob(); await setImage(id, new File([b], 'cover.jpg', { type: 'image/jpeg' }), null, true); }
   } catch (e) { }
 }
-async function addComic(f, k = 0) {
+async function addComic(g, k = 0) {
   const id = newId();
-  await put({ id, title: comicTitle(f.name), type: 'comic', sub: 'book', file: f.path, genres: [], status: 'want', why: f.dir ? `폰 Download/${f.dir}` : '폰 Download 폴더', whyAuto: true, time: 2, energy: 1, prog: '', due: '', img: '', created: Date.now() - k, list: 'mine' });
+  await put({ id, title: g.title, type: 'comic', sub: 'book', file: g.files[0], files: g.files, cdir: g.dir || '', vols: g.files.length > 1 ? g.files.length : undefined, genres: [], status: 'want', why: g.dir ? `폰 Download/${g.dir}` : '폰 Download 폴더', whyAuto: true, time: 2, energy: 1, prog: '', due: '', img: '', created: Date.now() - k, list: 'mine' });
   return id;
 }
-function comicChooser(files) {
+// ▶ 읽기: 권별 파일이면 진도(예: "3권")에 맞는 권, 없으면 1권
+function comicPath(it) {
+  const fs = filesOf(it); if (fs.length < 2) return fs[0];
+  const n = +((it.prog || '').match(/(\d+)\s*권/) || [])[1] || 1; return fs[Math.min(fs.length, Math.max(1, n)) - 1];
+}
+// 예전에 권별로 따로 담긴 항목들을 한 작품으로 합치기
+async function mergeComics() {
+  const its = [...items.values()].filter(i => i.type === 'comic' && filesOf(i).length);
+  const by = new Map();
+  for (const i of its) { const p = filesOf(i)[0], k = comicKey({ name: p.split('/').pop(), dir: dirOf(i), path: p }); (by.get(k) || by.set(k, []).get(k)).push(i); }
+  let n = 0;
+  for (const [k, g] of by) {
+    if (g.length < 2) continue;
+    g.sort((a, b) => natCmp(filesOf(a)[0], filesOf(b)[0]));
+    const keep = g.find(i => i.status !== 'want') || g[0], all = [...new Set(g.flatMap(filesOf))].sort(natCmp);
+    const title = comicSeries({ name: all[0].split('/').pop(), dir: dirOf(keep) });
+    await patch(keep.id, { title, file: all[0], files: all, vols: all.length, img: keep.img || g.find(i => i.img)?.img || '' });
+    for (const i of g) if (i.id !== keep.id) await del(i.id);
+    n += g.length - 1;
+  }
+  if (n) toast(`권별로 따로 담겼던 만화책을 작품별로 묶었어요 (${n}개 합침)`);
+}
+function comicChooser(groups) {
   const d = document.createElement('div'); d.className = 'adlg';
-  d.innerHTML = `<div class="adlg-in" role="dialog" aria-modal="true" aria-label="만화책 담기"><h3>폰의 만화책 ${files.length}개</h3><p class="mute small" style="margin:0 0 8px">Download 폴더(하위 폴더 포함)에서 찾은 압축파일이에요. 담을 것만 고르세요. 다음부터는 새로 넣은 파일만 자동으로 담겨요.</p>
+  d.innerHTML = `<div class="adlg-in" role="dialog" aria-modal="true" aria-label="만화책 담기"><h3>폰의 만화책 ${groups.length}작품</h3><p class="mute small" style="margin:0 0 8px">Download 폴더(하위 폴더 포함)에서 찾았어요. 권별로 나뉜 파일은 한 작품으로 묶었어요. 담을 것만 고르세요. 다음부터는 새로 넣은 파일만 자동으로 담겨요.</p>
     <div class="abtns" style="margin-bottom:8px"><button type="button" class="abtn" data-all="1">모두 선택</button><button type="button" class="abtn" data-all="0">모두 해제</button></div>
-    <div class="clist">${files.map((f, i) => `<label class="check"><input type="checkbox" data-ci="${i}" checked> <span>${esc(comicTitle(f.name))}<small class="mute"> · ${esc(f.dir || 'Download')} · ${Math.round(f.size / 1048576)}MB</small></span></label>`).join('')}</div>
+    <div class="clist">${groups.map((g, i) => `<label class="check"><input type="checkbox" data-ci="${i}" checked> <span>${esc(g.title)}<small class="mute"> · ${esc(g.dir || 'Download')}${g.files.length > 1 ? ` · 파일 ${g.files.length}개` : ''} · ${Math.round(g.size / 1048576)}MB</small></span></label>`).join('')}</div>
     <div class="abtns" style="margin-top:12px"><button type="button" class="abtn pri" id="comicGo">담기</button><button type="button" class="abtn" data-aclose>나중에</button></div></div>`;
   d.addEventListener('click', async e => {
     const a = e.target.closest('[data-all]'); if (a) { d.querySelectorAll('[data-ci]').forEach(x => x.checked = a.dataset.all === '1'); return; }
     if (e.target.closest('#comicGo')) {
-      const pick = [...d.querySelectorAll('[data-ci]:checked')].map(x => files[+x.dataset.ci]); d.remove();
-      apk.comics = files.map(f => f.path); saveSettings(true);
-      let k = 0; const ids = []; for (const f of pick) ids.push([await addComic(f, k++), f.path]);
-      toast(`만화책 ${pick.length}개를 담았어요. 표지를 가져오는 중…`);
-      for (const [id, path] of ids) await comicCover(id, path);
+      const pick = [...d.querySelectorAll('[data-ci]:checked')].map(x => groups[+x.dataset.ci]); d.remove();
+      let k = 0; const ids = []; for (const g of pick) ids.push(await addComic(g, k++));
+      toast(`만화책 ${pick.length}작품을 담았어요. 표지를 가져오는 중…`);
+      for (const id of ids) await comicCover(id);
       return;
     }
-    if (e.target === d || e.target.closest('[data-aclose]')) { apk.comics = files.map(f => f.path); saveSettings(true); d.remove(); }
+    if (e.target === d || e.target.closest('[data-aclose]')) d.remove();
   });
   document.body.appendChild(d);
 }
@@ -1635,16 +1676,26 @@ async function syncComics(ask) {
   if (!ask && document.querySelector('.dlg.on, .adlg')) return; // 다른 창(게임 고르기 등)이 열려 있으면 다음에
   if (!APP.hasFiles()) { if (ask) { APP.askFiles(); toast('"모든 파일 접근"을 허용하고 돌아오면 만화책을 찾아요', null, null, 8000); } return; }
   let files; try { files = JSON.parse(APP.comicFiles() || '[]'); } catch (e) { return; }
-  const mine = new Map([...items.values()].filter(i => i.file).map(i => [i.file, i]));
-  if (!Array.isArray(apk.comics) || ask) { const fresh = files.filter(f => !mine.has(f.path)); if (fresh.length) comicChooser(fresh); else if (ask) toast('새로 찾은 만화책이 없어요'); if (!Array.isArray(apk.comics)) { apk.comics = files.map(f => f.path); saveSettings(true); } return; }
-  const seen = new Set(apk.comics), now = new Set(files.map(f => f.path));
-  const fresh = files.filter(f => !seen.has(f.path) && !mine.has(f.path)), gone = [...mine.values()].filter(i => !now.has(i.file) && i.status !== 'done');
+  await mergeComics();
+  const comics = [...items.values()].filter(i => i.type === 'comic' && filesOf(i).length);
+  const owner = new Map(); for (const i of comics) for (const p of filesOf(i)) owner.set(p, i);
+  const now = new Set(files.map(f => f.path)), first = !Array.isArray(apk.comics), seen = new Set(apk.comics || []);
   apk.comics = [...now]; saveSettings(true);
+  // 이미 담긴 작품에 같은 작품의 새 권 파일이 생기면 그 작품에 붙임
+  const byKey = new Map(comics.map(i => [comicKey({ name: filesOf(i)[0].split('/').pop(), dir: dirOf(i), path: filesOf(i)[0] }), i]));
+  const loose = [], attach = new Map();
+  for (const f of files) { if (owner.has(f.path)) continue; const it = byKey.get(comicKey(f)); if (it) (attach.get(it.id) || attach.set(it.id, []).get(it.id)).push(f.path); else loose.push(f); }
+  for (const [id, ps] of attach) { const it = items.get(id), all = [...new Set([...filesOf(it), ...ps])].sort(natCmp); await patch(id, { files: all, file: all[0], vols: all.length }); }
+  const groups = comicGroups(loose);
+  if (first || ask) { if (groups.length) comicChooser(groups); else if (ask) toast(attach.size ? `새 권 파일을 ${attach.size}작품에 붙였어요` : '새로 찾은 만화책이 없어요'); return; }
+  const fresh = groups.filter(g => g.files.some(p => !seen.has(p)));
+  const gone = comics.filter(i => i.status !== 'done' && !filesOf(i).some(p => now.has(p)));
+  for (const i of comics) { const left = filesOf(i).filter(p => now.has(p)); if (left.length && left.length < filesOf(i).length) await patch(i.id, { files: left, file: left[0], vols: left.length > 1 ? left.length : i.vols }); }
   if (!fresh.length && !gone.length) return;
   const undo = []; let k = 0;
-  for (const f of fresh) { const id = await addComic(f, k++); undo.push(['del', id]); comicCover(id, f.path); }
+  for (const g of fresh) { const id = await addComic(g, k++); undo.push(['del', id]); comicCover(id); }
   for (const i of gone) { undo.push(['status', i.id, i.status]); await patch(i.id, { status: 'done', upd: Date.now() }); }
-  toast([fresh.length ? `새 만화책 ${fresh.length}개 담음` : '', gone.length ? `지운 만화책 ${gone.length}개 다 했음으로` : ''].filter(Boolean).join(' · '), '되돌리기', async () => {
+  toast([fresh.length ? `새 만화책 ${fresh.length}작품 담음` : '', gone.length ? `지운 만화책 ${gone.length}작품 다 했음으로` : ''].filter(Boolean).join(' · '), '되돌리기', async () => {
     for (const [t, id, st] of undo) { if (t === 'del') await del(id); else await patch(id, { status: st }); } toast('되돌렸어요');
   }, 10000);
 }
@@ -1863,7 +1914,7 @@ async function start() {
   await Promise.all([loadAll(), loadSettings()]); subscribe(); loadAir();
   startOut(sb, user, toast);
   if (location.hash === '#import') { location.hash = ''; await takeShared(); }
-  if (APP) { window.jjamTakeShared = () => { const t = APP.takeShared(); if (t) { route(); sharedIn(t); return true; } return false; }; if (!window.jjamTakeShared()) setTimeout(() => { syncInstalled(); setTimeout(() => syncComics(), 1500); }, 1200); document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncInstalled(); syncComics(); } }); }
+  if (APP) { window.jjamTakeShared = () => { const t = APP.takeShared(); if (t) { route(); sharedIn(t); return true; } return false; }; if (!window.jjamTakeShared()) setTimeout(() => { syncInstalled(); setTimeout(() => syncComics(), 1500); }, 1200); document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => Promise.resolve(loadingP).catch(() => { }).then(() => { syncInstalled(); syncComics(); }), 0); }); /* 목록을 다시 받은 뒤에 맞춤 (동시에 하면 바꾼 게 덮어써짐) */ }
   // 공유 메뉴로 들어온 텍스트 (GET: ./?title=&text=&url=)
   const sp = new URLSearchParams(location.search);
   if (sp.has('text') || sp.has('title')) { const t = [sp.get('title'), sp.get('text'), sp.get('url')].filter(Boolean).join('\n'); history.replaceState(null, '', location.pathname); if (t) { route(); sharedIn(t); } }
