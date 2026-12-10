@@ -49,7 +49,7 @@ const genresRawg = slugs => [...new Set((slugs || []).map(g => RAWG_G[g]).filter
 const items = new Map();
 let sb = null, user = null, settings = { tmdb: '', rawg: '', auto: true };
 let loadingP = null;
-let addType = 'tv', filt = 'all', q = '', K = 'all', G = 'all', shuffle = 0, editId = null, pSrc = 'tv';
+let addType = 'tv', filt = (()=>{ try { return localStorage.getItem('jjam-filt') || 'all'; } catch (e) { return 'all'; } })(), q = '', K = 'all', G = 'all', shuffle = 0, editId = null, pSrc = 'tv';
 
 const pad = n => String(n).padStart(2, '0');
 const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
@@ -193,7 +193,11 @@ function renderShelf() {
 function renderWall() {
   const w = live().filter(i => i.status === 'want' && kindIn(filt, i) && (!q || norm(i.title + ' ' + (i.why || '')).includes(norm(q)) || norm(i.title).includes(norm(q).slice(0, Math.max(2, norm(q).length - 1)))));
   w.sort((a, b) => urgency(a) - urgency(b) || (b.created || 0) - (a.created || 0));
-  $('#wall').innerHTML = w.length ? w.map(i => poster(i)).join('') : `<p class="mute">${viewItems().length ? '여기엔 아직 없어요.' : '비어 있어요. 위에서 제목만 적어 넣어 보세요.'}</p>`;
+  const cats = CATS.map(c => [c, w.filter(i => c[2].includes(kindOf(i)))]).filter(x => x[1].length);
+  let wclose = []; try { wclose = JSON.parse(localStorage.getItem('jjam-wclose') || '[]'); } catch (e) { }
+  const grouped = filt === 'all' && cats.length > 1;
+  $('#wall').innerHTML = !w.length ? '' : grouped ? cats.map(([c, l]) => { const shut = wclose.includes(c[0]) && !q; return `<button class="whead" data-wsec="${c[0]}" aria-expanded="${!shut}"><b>${c[1]}</b><span class="mute">${l.length}</span><span class="wcar">${shut ? '▸' : '▾'}</span></button>` + (shut ? '' : l.map(i => poster(i)).join('')); }).join('') : w.map(i => poster(i)).join('');
+  if (!w.length) $('#wall').innerHTML = `<p class="mute">${viewItems().length ? '여기엔 아직 없어요.' : '비어 있어요. 위에서 제목만 적어 넣어 보세요.'}</p>`;
   const li = i => `<li><button data-edit="${esc(i.id)}"><span class="dot" style="background:${SH[vis(i)]?.[0] || '#999'}"></span>${esc(i.title)}${i.prog ? `<span class="mute small">${esc(i.prog)}</span>` : ''}<span class="mute" style="margin-inline-start:auto;font-size:13px">${KIND[kindOf(i)] || ''}</span></button></li>`;
   const ps = viewItems().filter(i => i.status === 'paused').sort((a, b) => (b.upd || 0) - (a.upd || 0));
   $('#pausedBox').hidden = !ps.length; $('#pausedSum').textContent = `하다 만 것 ${ps.length}개`; $('#pausedList').innerHTML = ps.map(li).join('');
@@ -609,7 +613,9 @@ $('#qChips').innerHTML = catChips(K, 'data-v', '아무거나');
 $('#qKind').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; K = b.dataset.v; G = 'all'; $('#qChips').innerHTML = catChips(K, 'data-v', '아무거나'); shuffle++; renderRecs(); });
 $('#qGenre').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; G = b.dataset.v; shuffle++; renderRecs(); });
 $('#fChips').innerHTML = catChips(filt, 'data-f', '전체');
-$('#filters').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; filt = b.dataset.f; $('#fChips').innerHTML = catChips(filt, 'data-f', '전체'); $('#shelfBtn').hidden = !(isAndroid && !APP && (filt === 'mobile' || filt === 'games')); renderWall(); });
+$('#shelfBtn').hidden = !(isAndroid && !APP && (filt === 'mobile' || filt === 'games'));
+$('#wall').addEventListener('click', e => { const h = e.target.closest('[data-wsec]'); if (!h) return; let a = []; try { a = JSON.parse(localStorage.getItem('jjam-wclose') || '[]'); } catch (x) { } const k = h.dataset.wsec; a = a.includes(k) ? a.filter(x => x !== k) : [...a, k]; try { localStorage.setItem('jjam-wclose', JSON.stringify(a)); } catch (x) { } renderWall(); });
+$('#filters').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; filt = b.dataset.f; try { localStorage.setItem('jjam-filt', filt); } catch (x) { } $('#fChips').innerHTML = catChips(filt, 'data-f', '전체'); $('#shelfBtn').hidden = !(isAndroid && !APP && (filt === 'mobile' || filt === 'games')); renderWall(); });
 $('#shelfBtn').addEventListener('click', e => { e.stopPropagation(); location.href = shelfUrl(); });
 $('#shelfBtn2').addEventListener('click', () => { location.href = shelfUrl(); });
 $('#sPwBtn').addEventListener('click', async () => {

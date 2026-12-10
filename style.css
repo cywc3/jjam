@@ -433,3 +433,8 @@ body.outmode .tabs,body.outmode #addForm{display:none}
 .cchips{display:contents}.csep{display:inline-block;width:1px;height:22px;background:var(--line);margin:0 2px;align-self:center}.chip.csub{min-height:34px;font-size:13px}
 
 .clist{max-height:50vh;overflow:auto;display:grid;gap:6px;border:1px solid var(--line);border-radius:10px;padding:8px}.clist .check{margin:0;align-items:flex-start}.clist small{font-size:12px}
+
+.whead{grid-column:1/-1;display:flex;align-items:baseline;gap:8px;background:none;border:0;border-bottom:1px solid var(--line,#0002);padding:14px 2px 6px;font:inherit;color:inherit;cursor:pointer;text-align:left}
+.whead:first-child{padding-top:0}
+.whead b{font-size:18px}
+.whead .wcar{margin-inline-start:auto;opacity:.6}
