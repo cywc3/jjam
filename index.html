@@ -17,6 +17,7 @@
   <symbol id="g-tv" viewBox="0 0 100 100"><path d="M34 12 50 26 66 12" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><rect x="8" y="26" width="84" height="58" rx="12" fill="currentColor"/><rect x="16" y="34" width="56" height="42" rx="6" fill="#000" opacity=".18"/><circle cx="82" cy="44" r="4" fill="#000" opacity=".2"/><circle cx="82" cy="60" r="4" fill="#000" opacity=".2"/></symbol>
   <symbol id="g-game" viewBox="0 0 100 100"><path d="M26 30h48c14 0 22 10 24 26l2 14c1 10-10 16-18 8l-10-10H28L18 78c-8 8-19 2-18-8l2-14c2-16 10-26 24-26z" fill="currentColor"/><path d="M22 50h16M30 42v16" stroke="#000" stroke-opacity=".22" stroke-width="5" stroke-linecap="round"/><circle cx="68" cy="46" r="5" fill="#000" opacity=".22"/><circle cx="78" cy="56" r="5" fill="#000" opacity=".22"/></symbol>
   <symbol id="g-mobile" viewBox="0 0 100 100"><rect x="28" y="6" width="44" height="88" rx="9" fill="currentColor"/><rect x="34" y="16" width="32" height="62" rx="3" fill="#000" opacity=".18"/><path d="M44 42h12M50 36v12" stroke="#fff" stroke-opacity=".6" stroke-width="4" stroke-linecap="round"/><circle cx="50" cy="86" r="3" fill="#000" opacity=".2"/></symbol>
+  <symbol id="g-comic" viewBox="0 0 100 100"><path d="M10 18c14-4 28-2 40 6 12-8 26-10 40-6v66c-14-4-28-2-40 6-12-8-26-10-40-6z" fill="currentColor"/><path d="M50 24v66" stroke="#000" stroke-opacity=".2" stroke-width="4"/><path d="M20 36h20M20 48h20M60 36h20M60 48h20" stroke="#000" stroke-opacity=".18" stroke-width="4" stroke-linecap="round"/></symbol>
   <symbol id="g-act" viewBox="0 0 100 100"><circle cx="74" cy="24" r="11" fill="currentColor"/><path d="M2 88 36 34l18 28 12-16 32 42z" fill="currentColor"/><path d="M36 34l7 11-7 5-6-4z" fill="#000" opacity=".15"/></symbol>
 </svg>
 
@@ -55,7 +56,7 @@
   <nav class="modes" aria-label="모드"><a href="#" class="mode logo disp" data-mode="jjam"><i></i>짬 나면</a><a href="#out" class="mode logo disp" data-mode="out"><i></i>같이 시간 나면</a></nav>
   <form class="add" id="addForm" autocomplete="off">
     <div class="addbox">
-      <span class="addkind"><select id="addKind" aria-label="담을 종류"><option value="tv">TV</option><option value="game">게임</option><option value="mobile">모바일</option><option value="act">활동</option></select></span>
+      <span class="addkind"><select id="addKind" aria-label="담을 종류"><optgroup label="영상"><option value="tv">영상</option></optgroup><optgroup label="게임"><option value="game">게임</option><option value="mobile">모바일</option></optgroup><optgroup label="만화"><option value="webtoon">웹툰</option><option value="book">만화책</option></optgroup><option value="act">활동</option></select></span>
       <input id="addInput" placeholder="제목만 쓰고 Enter" aria-label="빠른 추가" role="combobox" aria-controls="suggest" aria-autocomplete="list">
     </div>
     <div class="suggest" id="suggest" role="listbox" hidden></div>
@@ -71,7 +72,7 @@
     <div class="ask">
       <div>
         <div class="q" id="qKind" role="group" aria-label="종류"><b>뭐 할까?</b>
-          <button class="chip" data-v="all" aria-pressed="true">아무거나</button><button class="chip" data-v="drama" aria-pressed="false">시리즈</button><button class="chip" data-v="movie" aria-pressed="false">영화</button><button class="chip" data-v="game" aria-pressed="false">게임</button><button class="chip" data-v="mobile" aria-pressed="false">모바일 게임</button><button class="chip" data-v="act" aria-pressed="false">활동</button></div>
+          <span id="qChips" class="cchips"></span></div>
         <div class="q" id="qGenre" role="group" aria-label="장르" hidden></div>
       </div>
       <button class="pick" id="pickBtn">오늘 뭐하지? 하나만 뽑아줘</button>
@@ -94,7 +95,7 @@
   <div class="wrap">
     <div class="head"><h2 id="h-wall">보고 싶고 하고 싶은 것</h2>
       <div class="filters" id="filters">
-        <button class="chip" data-f="all" aria-pressed="true">전체</button><button class="chip" data-f="drama" aria-pressed="false">시리즈</button><button class="chip" data-f="movie" aria-pressed="false">영화</button><button class="chip" data-f="game" aria-pressed="false">게임</button><button class="chip" data-f="mobile" aria-pressed="false">모바일 게임</button><button class="chip" data-f="act" aria-pressed="false">활동</button><a class="chip" id="shelfBtn" role="button" hidden title="AppShelf를 열어 목록을 짬 나면으로 공유하면 새 게임만 골라 담아요">↻ 폰 목록 새로고침</a>
+        <span id="fChips" class="cchips"></span><a class="chip" id="shelfBtn" role="button" hidden title="AppShelf를 열어 목록을 짬 나면으로 공유하면 새 게임만 골라 담아요">↻ 폰 목록 새로고침</a>
         <input class="search" id="search" type="search" placeholder="찾기" aria-label="찾기">
       </div>
     </div>
@@ -197,7 +198,7 @@
         <button type="button" class="chip" id="fNoImg">표지 빼기</button>
       </div>
     </div>
-    <div class="fld"><span>종류</span><div class="segs" data-k="kind"><button type="button" class="chip" data-v="drama">시리즈</button><button type="button" class="chip" data-v="movie">영화</button><button type="button" class="chip" data-v="game">게임</button><button type="button" class="chip" data-v="mobile">모바일 게임</button><button type="button" class="chip" data-v="act">활동</button></div></div>
+    <div class="fld"><span>종류</span><div class="segs" data-k="kind"><button type="button" class="chip" data-v="drama">시리즈</button><button type="button" class="chip" data-v="movie">영화</button><button type="button" class="chip" data-v="game">게임</button><button type="button" class="chip" data-v="mobile">모바일 게임</button><button type="button" class="chip" data-v="webtoon">웹툰</button><button type="button" class="chip" data-v="book">만화책</button><button type="button" class="chip" data-v="act">활동</button></div></div>
     <div class="fld"><span>장르 <small class="mute">여러 개 골라도 돼요</small></span><div class="segs" id="fGenres"></div></div>
     
     <div class="fld"><span>목록 <small class="mute">바꾸면 그쪽으로 옮겨져요</small></span><div class="segs" data-k="list"><button type="button" class="chip" data-v="mine">내 목록</button><button type="button" class="chip" data-v="together">같이 보는 목록</button></div></div>

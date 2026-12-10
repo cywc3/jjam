@@ -6,12 +6,23 @@ const { SUPABASE_URL, SUPABASE_KEY } = CFG, GAMEPASS_FN = CFG.GAMEPASS_FN || 'ga
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const safeUrl = u => /^https:\/\/[^\s'"()<>\\]+$/.test(u || '') ? u : '';
-const SH = { tv: ['#ff5a3c', '#e8433a', '#ff7a45'], game: ['#4a5cff', '#5b3df5', '#2f7bff'], mobile: ['#a03df5', '#8b2fd6', '#c04bd8'], act: ['#13a06f', '#0e8f7a', '#3a9d4a'] };
-const TN = { tv: 'TV', game: '게임', act: '활동' }, TT = { 1: '30분', 2: '2시간', 3: '하루' }, EN = { 1: '가볍게', 2: '보통', 3: '빡세게' };
+const SH = { tv: ['#ff5a3c', '#e8433a', '#ff7a45'], game: ['#4a5cff', '#5b3df5', '#2f7bff'], mobile: ['#a03df5', '#8b2fd6', '#c04bd8'], comic: ['#e8a400', '#d98c00', '#f0b51c'], act: ['#13a06f', '#0e8f7a', '#3a9d4a'] };
+const TN = { tv: '영상', game: '게임', comic: '만화', act: '활동' }, TT = { 1: '30분', 2: '2시간', 3: '하루' }, EN = { 1: '가볍게', 2: '보통', 3: '빡세게' };
 const NEXT = { want: 'doing', doing: 'done', done: 'want', paused: 'doing' }, SL = { want: '하고 싶음', doing: '하는 중', done: '다 했음', paused: '하다 말았음' };
 // 종류·장르 (뽑기 기준)
-const KIND = { drama: '시리즈', movie: '영화', game: '게임', mobile: '모바일 게임', act: '활동' };
-const kindOf = it => it.type === 'game' ? (it.sub === 'mobile' ? 'mobile' : 'game') : it.type === 'act' ? 'act' : (it.sub || (it.ref?.type === 'movie' ? 'movie' : 'drama'));
+const KIND = { drama: '시리즈', movie: '영화', game: '게임', mobile: '모바일 게임', webtoon: '웹툰', book: '만화책', act: '활동' };
+// 큰 분류 4개: 영상 / 게임 / 만화 / 활동 (항목에는 그대로 종류만 저장, 화면에서 묶음)
+const CATS = [['video', '영상', ['drama', 'movie']], ['games', '게임', ['game', 'mobile']], ['comic', '만화', ['webtoon', 'book']], ['act', '활동', ['act']]];
+const catOf = k => CATS.find(c => c[2].includes(k));
+const kindIn = (v, i) => v === 'all' || kindOf(i) === v || !!CATS.find(c => c[0] === v)?.[2].includes(kindOf(i));
+// 분류 버튼: 큰 분류 + (고른 분류에 종류가 2개 이상이면) 그 안의 종류
+function catChips(cur, attr, allLabel) {
+  const c = CATS.find(x => x[0] === cur) || catOf(cur);
+  let h = [['all', allLabel], ...CATS.map(x => [x[0], x[1]])].map(([v, b]) => `<button class="chip" ${attr}="${v}" aria-pressed="${v === cur || (c && v === c[0])}">${b}</button>`).join('');
+  if (c && c[2].length > 1) h += '<span class="csep" aria-hidden="true"></span>' + [[c[0], '전체'], ...c[2].map(k => [k, KIND[k]])].map(([v, b]) => `<button class="chip csub" ${attr}="${v}" aria-pressed="${v === cur}">${b}</button>`).join('');
+  return h;
+}
+const kindOf = it => it.type === 'game' ? (it.sub === 'mobile' ? 'mobile' : 'game') : it.type === 'act' ? 'act' : it.type === 'comic' ? (it.sub === 'webtoon' ? 'webtoon' : 'book') : (it.sub || (it.ref?.type === 'movie' ? 'movie' : 'drama'));
 const TMDB_G = { 28: '액션', 12: '모험', 16: '애니메이션', 35: '코미디', 80: '범죄', 99: '다큐', 18: '드라마', 10751: '가족', 14: '판타지', 36: '역사', 27: '공포', 10402: '음악', 9648: '미스터리', 10749: '로맨스', 878: 'SF', 53: '스릴러', 10752: '전쟁', 37: '서부', 10759: '액션', 10762: '키즈', 10763: '시사', 10764: '예능', 10765: 'SF', 10766: '드라마', 10767: '예능', 10768: '전쟁', 10770: '드라마' };
 const RAWG_G = { action: '액션', adventure: '어드벤처', 'role-playing-games-rpg': 'RPG', strategy: '전략', shooter: '슈팅', puzzle: '퍼즐', racing: '레이싱', sports: '스포츠', simulation: '시뮬레이션', platformer: '플랫폼', fighting: '격투', arcade: '아케이드', casual: '캐주얼', indie: '인디', family: '가족', 'board-games': '보드', card: '카드', educational: '교육', 'massively-multiplayer': 'MMO' };
 const GENRE_VOCAB = {
@@ -19,7 +30,9 @@ const GENRE_VOCAB = {
   movie: ['드라마', '로맨스', '코미디', '액션', '스릴러', '범죄', '미스터리', '공포', 'SF', '판타지', '다큐', '애니메이션', '역사', '가족', '모험', '음악'],
   game: ['액션', '어드벤처', 'RPG', '전략', '슈팅', '퍼즐', '레이싱', '스포츠', '시뮬레이션', '격투', '플랫폼', '캐주얼', '인디', 'MMO', '보드', '카드'],
   act: ['야외', '운동', '전시', '공연', '여행', '맛집', '모임', '취미', '배움'],
+  webtoon: ['액션', '판타지', '로맨스', '드라마', '코미디', '스릴러', '무협', '스포츠', '일상', '학원', 'SF', '공포', '미스터리'],
 };
+GENRE_VOCAB.book = GENRE_VOCAB.webtoon;
 GENRE_VOCAB.mobile = [...GENRE_VOCAB.game, '카지노', '퀴즈', '음악', '단어'];
 const PLAY_G = { GAME_ACTION: '액션', GAME_ADVENTURE: '어드벤처', GAME_ARCADE: '아케이드', GAME_BOARD: '보드', GAME_CARD: '카드', GAME_CASINO: '카지노', GAME_CASUAL: '캐주얼', GAME_EDUCATIONAL: '교육', GAME_MUSIC: '음악', GAME_PUZZLE: '퍼즐', GAME_RACING: '레이싱', GAME_ROLE_PLAYING: 'RPG', GAME_SIMULATION: '시뮬레이션', GAME_SPORTS: '스포츠', GAME_STRATEGY: '전략', GAME_TRIVIA: '퀴즈', GAME_WORD: '단어' };
 const isAndroid = /Android/i.test(navigator.userAgent);
@@ -44,7 +57,7 @@ const hash = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0))
 const newId = () => 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 /* ---------- render ---------- */
-const vis = it => kindOf(it) === 'mobile' ? 'mobile' : it.type; // 색·아이콘 구분용
+const vis = it => kindOf(it) === 'mobile' ? 'mobile' : it.type; // 색·아이콘 구분용 (만화는 comic)
 function poster(it, extra = '') {
   const c = SH[vis(it)] || SH.tv, u = safeUrl(it.img);
   const bg = u ? `background-image:url('${u}')` : `background:linear-gradient(150deg,${c[hash(it.id) % 3]},${c[(hash(it.id) + 1) % 3]})`;
@@ -54,7 +67,7 @@ function poster(it, extra = '') {
   else if (it.status === 'paused') due = '<span class="tag">하다 말았음</span>';
   else if (dd !== null && it.status !== 'done') due = dd < 0 ? '<span class="tag due">기한 지남</span>' : dd <= 30 ? `<span class="tag due">${dd === 0 ? '오늘까지' : 'D-' + dd}</span>` : '';
   const pl = it.pkg && /^[\w.]+$/.test(it.pkg) && isAndroid ? `<button class="plus" data-launch="${esc(it.pkg)}" aria-label="${esc(it.title)} 실행">▶ 실행</button>`
-    : it.status === 'doing' && it.type === 'tv' ? `<button class="plus" data-plus="${esc(it.id)}" aria-label="${esc(it.title)} 다음 화 봤음">+1화</button>` : '';
+    : it.status === 'doing' && (it.type === 'tv' || it.type === 'comic') ? `<button class="plus" data-plus="${esc(it.id)}" aria-label="${esc(it.title)} 다음 ${it.sub === 'book' ? '권' : '화'} 봤음">+1${it.sub === 'book' ? '권' : '화'}</button>` : '';
   return `<div class="poster ${u ? 'img' : ''} ${extra}" role="button" tabindex="0" data-id="${esc(it.id)}" aria-label="${esc(it.title)}, ${SL[it.status]}. 탭하면 ${SL[NEXT[it.status]]}로" style="${bg}">
     <svg class="gl" aria-hidden="true"><use href="#g-${esc(vis(it))}"/></svg>
     <div class="tags"><span class="tag">${KIND[kindOf(it)]}</span>${due}${(it.genres || []).filter(g => g !== KIND[kindOf(it)]).slice(0, 2).map(g => `<span class="tag">${esc(g)}</span>`).join('')}</div>
@@ -90,7 +103,7 @@ function weekly(it) {
   return { kind: 'wait', next: { d: ymd(d), today: +today === +d }, byDay: true };
 }
 function airState(it) {
-  if (it.status !== 'doing' || it.type !== 'tv' || it.sub === 'movie') return null;
+  if (it.status !== 'doing' || !((it.type === 'tv' && it.sub !== 'movie') || (it.type === 'comic' && it.sub === 'webtoon'))) return null; // 시리즈와 연재 웹툰
   const a = isTmdbTv(it) ? air[it.ref.id] : null;
   // 이미 나온 화가 남아 있으면(TMDB 회차 > 내 진도) 요일과 상관없이 '새 화'
   if (a?.last) {
@@ -142,7 +155,7 @@ function score(it) {
   let s = 0; if (it.status === 'doing') s += 30; if (it.status === 'paused') s -= 12; const ak = airState(it)?.kind; if (ak === 'new' || ak === 'newSeason') s += 8; const d = daysTo(it.due); if (d !== null && d >= 0 && d <= 21) s += 22 - d;
   return s + (hash(it.id + shuffle) % 13);
 }
-const inKind = i => K === 'all' || kindOf(i) === K;
+const inKind = i => kindIn(K, i);
 const fits = () => live().filter(i => !isWaiting(i) && inKind(i) && (G === 'all' || (i.genres || []).includes(G)));
 // 장르 버튼: 지금 고른 종류 안에서 내 목록에 실제로 있는 장르만, 많은 순
 function renderGenres() {
@@ -165,7 +178,7 @@ function renderShelf() {
   const all = live().filter(i => i.status === 'doing').sort((a, b) => (b.upd || 0) - (a.upd || 0));
   // 종류별로 나눠 보기: 실제로 있는 종류만 버튼으로
   if (all.some(i => isTmdbTv(i) && !air[i.ref.id])) setTimeout(loadAir, 200); // 새로 하던 중이 된 시리즈의 방영 정보
-  const kinds = ['drama', 'movie', 'game', 'mobile', 'act'].filter(k => all.some(i => kindOf(i) === k));
+  const kinds = ['drama', 'movie', 'game', 'mobile', 'webtoon', 'book', 'act'].filter(k => all.some(i => kindOf(i) === k));
   if (dFilt !== 'all' && !kinds.includes(dFilt)) dFilt = 'all';
   $('#doingKinds').hidden = kinds.length < 2;
   $('#doingKinds').innerHTML = ['all', ...kinds].map(k => `<button class="chip" data-dk="${k}" aria-pressed="${k === dFilt}">${k === 'all' ? `전체 ${all.length}` : `${KIND[k]} ${all.filter(i => kindOf(i) === k).length}`}</button>`).join('');
@@ -176,7 +189,7 @@ function renderShelf() {
   $('#waitShelf').innerHTML = wait.sort((a, b) => (airState(a).next?.d || '9') < (airState(b).next?.d || '9') ? -1 : 1).map(i => `<div>${poster(i)}</div>`).join('');
 }
 function renderWall() {
-  const w = live().filter(i => i.status === 'want' && (filt === 'all' || kindOf(i) === filt) && (!q || norm(i.title + ' ' + (i.why || '')).includes(norm(q)) || norm(i.title).includes(norm(q).slice(0, Math.max(2, norm(q).length - 1)))));
+  const w = live().filter(i => i.status === 'want' && kindIn(filt, i) && (!q || norm(i.title + ' ' + (i.why || '')).includes(norm(q)) || norm(i.title).includes(norm(q).slice(0, Math.max(2, norm(q).length - 1)))));
   w.sort((a, b) => urgency(a) - urgency(b) || (b.created || 0) - (a.created || 0));
   $('#wall').innerHTML = w.length ? w.map(i => poster(i)).join('') : `<p class="mute">${viewItems().length ? '여기엔 아직 없어요.' : '비어 있어요. 위에서 제목만 적어 넣어 보세요.'}</p>`;
   const li = i => `<li><button data-edit="${esc(i.id)}"><span class="dot" style="background:${SH[vis(i)]?.[0] || '#999'}"></span>${esc(i.title)}${i.prog ? `<span class="mute small">${esc(i.prog)}</span>` : ''}<span class="mute" style="margin-inline-start:auto;font-size:13px">${KIND[kindOf(i)] || ''}</span></button></li>`;
@@ -447,7 +460,7 @@ function drawSug() {
 }
 $('#addInput').addEventListener('input', () => {
   clearTimeout(sugTimer); const qv = $('#addInput').value.trim();
-  if (qv.length < 2 || addType === 'act') return closeSug();
+  if (qv.length < 2 || !SEARCH[addType]) return closeSug();
   sugTimer = setTimeout(async () => {
     const my = ++sugSeq;
     const show = r => { if (my !== sugSeq || $('#addInput').value.trim() !== qv) return false; sugList = r.slice(0, 7); sugIdx = -1; drawSug(); return true; };
@@ -473,7 +486,7 @@ async function addFromSug(x) {
   if (!x) return; closeSug(); sugSeq++; $('#addInput').value = '';
   if (inMine(x.name)) return toast(`"${x.name}"은(는) 이미 목록에 있어요`);
   const m = x.meta || {};
-  const it = { id: newId(), title: x.name, type: m.type || (addType === 'mobile' ? 'game' : addType), sub: m.sub || (addType === 'mobile' ? 'mobile' : undefined), genres: m.genres || [], time: m.time || 2, energy: m.energy || 2, status: 'want', why: m.why || '', whyAuto: true, metaAuto: true, prog: '', due: '', img: x.img, ref: x.ref, created: Date.now(), list: curList };
+  const it = { id: newId(), title: x.name, type: m.type || ADD_TS[addType][0], sub: m.sub || ADD_TS[addType][1], genres: m.genres || [], time: m.time || 2, energy: m.energy || 2, status: 'want', why: m.why || '', whyAuto: true, metaAuto: true, prog: '', due: '', img: x.img, ref: x.ref, created: Date.now(), list: curList };
   await put(it); toast(`"${x.name.slice(0, 20)}" 담았어요`, '자세히', () => openEdit(it.id));
 }
 
@@ -529,7 +542,7 @@ function cycle(id) {
 function bump(id) {
   const it = items.get(id); if (!it) return; const p = it.prog || '';
   const m = p.match(/(\d+)(\s*화)(?!.*\d)/) || p.match(/(\d+)(?!.*\d)/);
-  const np = m ? p.slice(0, m.index) + (+m[1] + 1) + p.slice(m.index + m[1].length) : '1화';
+  const np = m ? p.slice(0, m.index) + (+m[1] + 1) + p.slice(m.index + m[1].length) : it.sub === 'book' ? '1권' : '1화';
   patch(id, { prog: np, seenAt: Date.now() }); toast(`${it.title.slice(0, 14)} · ${np}`, '되돌리기', () => patch(id, { prog: p }));
 }
 let lp = null, lpAt = 0, sx = 0, sy = 0; // lpAt: 길게 눌러 편집을 연 시각
@@ -569,9 +582,11 @@ document.addEventListener('drop', e => {
 
 /* ---------- controls ---------- */
 function seg(group, val, attr = 'data-v') { for (const b of group.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.getAttribute(attr) === String(val))); }
-$('#qKind').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; K = b.dataset.v; G = 'all'; seg($('#qKind'), K); shuffle++; renderRecs(); });
+$('#qChips').innerHTML = catChips(K, 'data-v', '아무거나');
+$('#qKind').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; K = b.dataset.v; G = 'all'; $('#qChips').innerHTML = catChips(K, 'data-v', '아무거나'); shuffle++; renderRecs(); });
 $('#qGenre').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; G = b.dataset.v; shuffle++; renderRecs(); });
-$('#filters').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; filt = b.dataset.f; seg($('#filters'), filt, 'data-f'); $('#shelfBtn').hidden = !(isAndroid && !APP && filt === 'mobile'); renderWall(); });
+$('#fChips').innerHTML = catChips(filt, 'data-f', '전체');
+$('#filters').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; filt = b.dataset.f; $('#fChips').innerHTML = catChips(filt, 'data-f', '전체'); $('#shelfBtn').hidden = !(isAndroid && !APP && (filt === 'mobile' || filt === 'games')); renderWall(); });
 $('#shelfBtn').addEventListener('click', e => { e.stopPropagation(); location.href = shelfUrl(); });
 $('#shelfBtn2').addEventListener('click', () => { location.href = shelfUrl(); });
 $('#sPwBtn').addEventListener('click', async () => {
@@ -583,7 +598,9 @@ $('#sPwBtn').addEventListener('click', async () => {
 if (isAndroid && !APP) $('#appDl').hidden = false;
 if (APP) $('#shelfBtn2').hidden = true;
 $('#search').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); renderWall(); });
-const ADD_PH = { tv: '보고 싶은 시리즈·영화 제목 — Enter', game: '하고 싶은 게임 제목 — Enter', mobile: '모바일 게임 제목 — Enter', act: '하고 싶은 활동 — Enter' };
+const ADD_PH = { tv: '보고 싶은 시리즈·영화 제목 — Enter', game: '하고 싶은 게임 제목 — Enter', mobile: '모바일 게임 제목 — Enter', webtoon: '보고 싶은 웹툰 제목 — Enter', book: '보고 싶은 만화책 제목 — Enter', act: '하고 싶은 활동 — Enter' };
+// 입력칸 종류 → 저장할 type/sub
+const ADD_TS = { tv: ['tv'], game: ['game'], mobile: ['game', 'mobile'], webtoon: ['comic', 'webtoon'], book: ['comic', 'book'], act: ['act'] };
 $('#addKind').addEventListener('change', e => { // 입력칸 왼쪽 종류: 추천 검색 대상과 담기는 종류가 바뀜
   addType = e.target.value; $('#addInput').placeholder = ADD_PH[addType];
   if ($('#addInput').value.trim()) $('#addInput').dispatchEvent(new Event('input')); else closeSug();
@@ -591,9 +608,9 @@ $('#addKind').addEventListener('change', e => { // 입력칸 왼쪽 종류: 추�
 $('#addInput').placeholder = ADD_PH[addType];
 $('#addForm').addEventListener('submit', async e => {
   e.preventDefault(); const t = $('#addInput').value.trim(); if (!t) return; closeSug(); sugSeq++;
-  const it = { id: newId(), title: t.slice(0, 80), type: addType === 'mobile' ? 'game' : addType, sub: addType === 'mobile' ? 'mobile' : undefined, time: 2, energy: 2, status: 'want', why: '', prog: '', due: '', img: '', created: Date.now(), list: curList };
+  const it = { id: newId(), title: t.slice(0, 80), type: ADD_TS[addType][0], sub: ADD_TS[addType][1], time: 2, energy: 2, status: 'want', why: '', prog: '', due: '', img: '', created: Date.now(), list: curList };
   $('#addInput').value = ''; await put(it);
-  if (settings.auto && addType !== 'act') autoFill(it.id); else toast(`"${t.slice(0, 20)}" 담았어요`, '자세히', () => openEdit(it.id));
+  if (settings.auto && SEARCH[addType]) autoFill(it.id); else toast(`"${t.slice(0, 20)}" 담았어요`, '자세히', () => openEdit(it.id));
 });
 $('#shL').addEventListener('click', () => $('#shelf').scrollBy({ left: -260, behavior: 'smooth' }));
 $('#shR').addEventListener('click', () => $('#shelf').scrollBy({ left: 260, behavior: 'smooth' }));
@@ -610,12 +627,12 @@ $('#pickBtn').addEventListener('click', () => {
 const form = $('#edit'); let ev = {};
 for (const g of form.querySelectorAll('.segs[data-k]')) g.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; ev[g.dataset.k] = b.dataset.v; seg(g, b.dataset.v);
-  if (g.dataset.k === 'kind') { ev.type = { drama: 'tv', movie: 'tv', game: 'game', mobile: 'game', act: 'act' }[ev.kind]; drawFormGenres(); drawStars(); }
+  if (g.dataset.k === 'kind') { ev.type = { drama: 'tv', movie: 'tv', game: 'game', mobile: 'game', webtoon: 'comic', book: 'comic', act: 'act' }[ev.kind]; drawFormGenres(); drawStars(); }
 });
 /* ---------- 별점: 같은 별을 다시 누르면 반 개 ---------- */
 // 편집 창에 TMDB 방영 정보 보여 주기 (왜 '새 화'·'기다리는 중'이 그렇게 나오는지 확인용)
 function drawAirDays(it) {
-  const box = $('#fAirBox'), tv = it.type === 'tv' && ev.kind !== 'movie'; box.hidden = !tv; if (!tv) return;
+  const box = $('#fAirBox'), tv = (it.type === 'tv' && ev.kind !== 'movie') || ev.kind === 'webtoon'; box.hidden = !tv; if (!tv) return;
   const auto = autoDays(it);
   $('#fDays').innerHTML = [...WD].map((w, i) => `<button type="button" class="chip" data-day="${i}" aria-pressed="${ev.airDays.includes(i)}">${w}</button>`).join('')
     + `<small class="mute">${ev.airDays.length ? '' : auto.length ? `자동: ${auto.map(i => WD[i]).join('·')}요일 (TMDB 마지막 방영일 기준)` : '정하면 그 요일로 다음 화를 계산해요'}</small>`;
@@ -737,7 +754,7 @@ document.addEventListener('paste', e => {
 form.addEventListener('submit', e => {
   e.preventDefault(); const it = items.get(editId); if (!it) return close();
   const why = $('#fWhy').value.trim();
-  const n = { ...it, title: $('#fTitle').value.trim() || it.title, type: ev.type, sub: ev.type === 'tv' ? ev.kind : ev.kind === 'mobile' ? 'mobile' : undefined, genres: ev.genres, status: ev.status, list: ev.list || 'mine', rating: ev.rating || 0, why, prog: $('#fProg').value.trim(), due: $('#fDue').value, airDays: ev.airDays || [] };
+  const n = { ...it, title: $('#fTitle').value.trim() || it.title, type: ev.type, sub: ev.type === 'tv' || ev.type === 'comic' ? ev.kind : ev.kind === 'mobile' ? 'mobile' : undefined, genres: ev.genres, status: ev.status, list: ev.list || 'mine', rating: ev.rating || 0, why, prog: $('#fProg').value.trim(), due: $('#fDue').value, airDays: ev.airDays || [] };
   if (n.prog !== (it.prog || '')) n.seenAt = Date.now();
   if (ev.genres.join() !== (it.genres || []).join()) n.genresAuto = false; // 직접 고친 장르는 자동으로 덮어쓰지 않음
   if (why !== (it.why || '')) n.whyAuto = false; // 직접 고친 소개는 이후 표지를 바꿔도 유지

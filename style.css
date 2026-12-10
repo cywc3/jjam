@@ -429,3 +429,5 @@ body.outmode .tabs,body.outmode #addForm{display:none}
 .dgo.dw{color:#ff0558;background:none;padding:0;cursor:pointer;margin-left:4px}
 .adlg-in .stars{margin-top:4px}
 .adlg-in h3 small{margin-left:8px;font-size:14px}
+
+.cchips{display:contents}.csep{display:inline-block;width:1px;height:22px;background:var(--line);margin:0 2px;align-self:center}.chip.csub{min-height:34px;font-size:13px}
