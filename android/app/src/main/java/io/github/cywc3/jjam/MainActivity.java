@@ -13,6 +13,9 @@ import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.Settings;
+import androidx.core.content.FileProvider;
 import android.util.Base64;
 import android.view.ViewGroup;
 import android.webkit.GeolocationPermissions;
@@ -30,6 +33,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -331,6 +335,65 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void openExternal(String url) {
             runOnUiThread(() -> openOutside(url));
+        }
+
+        /** 만화책 폴더(Download)를 읽을 수 있나 */
+        @JavascriptInterface
+        public boolean hasFiles() {
+            if (Build.VERSION.SDK_INT >= 30) return Environment.isExternalStorageManager();
+            return checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+        }
+
+        /** '모든 파일 접근' 허용 화면 열기 (안드로이드 10 이하는 저장공간 권한 요청) */
+        @JavascriptInterface
+        public void askFiles() {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= 30) {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName())));
+                    } catch (Exception e) {
+                        startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                    }
+                } else {
+                    requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE}, 3);
+                }
+            });
+        }
+
+        /** Download 폴더의 만화 압축파일 목록 */
+        @JavascriptInterface
+        public String comicFiles() {
+            return hasFiles() ? Comics.list() : "[]";
+        }
+
+        /** 압축파일 하나의 권 수·표지 */
+        @JavascriptInterface
+        public String comicInfo(String path) {
+            return hasFiles() ? Comics.info(path) : "{}";
+        }
+
+        /** 만화책 파일을 Perfect Viewer(없으면 고르는 창)로 열기 */
+        @JavascriptInterface
+        public boolean openComic(String path) {
+            try {
+                File f = new File(path);
+                if (!f.exists()) return false;
+                Uri u = FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".files", f);
+                String n = f.getName().toLowerCase();
+                String mime = n.endsWith(".zip") || n.endsWith(".cbz") ? "application/zip" : n.endsWith(".rar") || n.endsWith(".cbr") ? "application/x-rar-compressed" : "application/octet-stream";
+                Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(u, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                String pv = null;
+                for (String p : new String[]{"com.rookiestudio.perfectviewer", "com.rookiestudio.perfectviewerx"}) {
+                    if (getPackageManager().getLaunchIntentForPackage(p) != null) { pv = p; break; }
+                }
+                Intent go = pv != null ? i.setPackage(pv) : Intent.createChooser(i, "만화책 열기");
+                runOnUiThread(() -> {
+                    try { startActivity(go); } catch (Exception e) { startActivity(Intent.createChooser(i.setPackage(null), "만화책 열기")); }
+                });
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
         }
 
         @JavascriptInterface

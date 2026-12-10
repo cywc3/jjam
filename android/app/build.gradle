@@ -42,4 +42,6 @@ android {
 dependencies {
     // 아래로 당겨 새로고침
     implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
+    // 만화책 파일을 다른 앱(Perfect Viewer)에 넘겨줄 때
+    implementation 'androidx.core:core:1.13.1'
 }

@@ -18,7 +18,7 @@ const kindIn = (v, i) => v === 'all' || kindOf(i) === v || !!CATS.find(c => c[0]
 // 분류 버튼: 큰 분류 + (고른 분류에 종류가 2개 이상이면) 그 안의 종류
 function catChips(cur, attr, allLabel) {
   const c = CATS.find(x => x[0] === cur) || catOf(cur);
-  let h = [['all', allLabel], ...CATS.map(x => [x[0], x[1]])].map(([v, b]) => `<button class="chip" ${attr}="${v}" aria-pressed="${v === cur || (c && v === c[0])}">${b}</button>`).join('');
+  let h = [['all', allLabel], ...CATS.map(x => [x[0], x[1]])].map(([v, b]) => `<button class="chip" ${attr}="${v}" aria-pressed="${v === cur || !!(c && v === c[0])}">${b}</button>`).join('');
   if (c && c[2].length > 1) h += '<span class="csep" aria-hidden="true"></span>' + [[c[0], '전체'], ...c[2].map(k => [k, KIND[k]])].map(([v, b]) => `<button class="chip csub" ${attr}="${v}" aria-pressed="${v === cur}">${b}</button>`).join('');
   return h;
 }
@@ -67,10 +67,11 @@ function poster(it, extra = '') {
   else if (it.status === 'paused') due = '<span class="tag">하다 말았음</span>';
   else if (dd !== null && it.status !== 'done') due = dd < 0 ? '<span class="tag due">기한 지남</span>' : dd <= 30 ? `<span class="tag due">${dd === 0 ? '오늘까지' : 'D-' + dd}</span>` : '';
   const pl = it.pkg && /^[\w.]+$/.test(it.pkg) && isAndroid ? `<button class="plus" data-launch="${esc(it.pkg)}" aria-label="${esc(it.title)} 실행">▶ 실행</button>`
+    : it.file && APP?.openComic ? `<button class="plus" data-comic="${esc(it.id)}" aria-label="${esc(it.title)} 읽기">▶ 읽기</button>`
     : it.status === 'doing' && (it.type === 'tv' || it.type === 'comic') ? `<button class="plus" data-plus="${esc(it.id)}" aria-label="${esc(it.title)} 다음 ${it.sub === 'book' ? '권' : '화'} 봤음">+1${it.sub === 'book' ? '권' : '화'}</button>` : '';
   return `<div class="poster ${u ? 'img' : ''} ${extra}" role="button" tabindex="0" data-id="${esc(it.id)}" aria-label="${esc(it.title)}, ${SL[it.status]}. 탭하면 ${SL[NEXT[it.status]]}로" style="${bg}">
     <svg class="gl" aria-hidden="true"><use href="#g-${esc(vis(it))}"/></svg>
-    <div class="tags"><span class="tag">${KIND[kindOf(it)]}</span>${due}${(it.genres || []).filter(g => g !== KIND[kindOf(it)]).slice(0, 2).map(g => `<span class="tag">${esc(g)}</span>`).join('')}</div>
+    <div class="tags"><span class="tag">${KIND[kindOf(it)]}</span>${it.vols > 1 ? `<span class="tag">${it.vols}권</span>` : ''}${due}${(it.genres || []).filter(g => g !== KIND[kindOf(it)]).slice(0, 2).map(g => `<span class="tag">${esc(g)}</span>`).join('')}</div>
     <div style="${pl ? 'padding-right:64px' : ''}"><div class="ptitle">${esc(it.title)}</div>${it.prog && it.status === 'doing' ? `<span class="pprog">▶ ${esc(it.prog)}</span>` : ''}${it.why ? `<div class="pwhy">${esc(it.why)}</div>` : ''}</div>${pl}
   </div>`;
 }
@@ -558,6 +559,7 @@ document.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - sx, e
 document.addEventListener('contextmenu', e => { const p = e.target.closest('.poster'); if (!p) return; e.preventDefault(); cancelLp(); if (Date.now() - lpAt > 800) openEdit(p.dataset.id); });
 document.addEventListener('click', e => {
   const pb = e.target.closest('[data-plus]'); if (pb) { e.stopPropagation(); return bump(pb.dataset.plus); }
+  const cb = e.target.closest('[data-comic]'); if (cb) { e.stopPropagation(); const ci = items.get(cb.dataset.comic); if (ci && !APP.openComic(ci.file)) toast('파일을 찾지 못했어요 (옮기거나 지웠나요?)'); return; }
   const lb = e.target.closest('[data-launch]'); if (lb) { e.stopPropagation(); if (APP) APP.launch(lb.dataset.launch); else location.href = launchUrl(lb.dataset.launch); return; }
   const ed = e.target.closest('[data-edit]'); if (ed) return openEdit(ed.dataset.edit);
   const pk = e.target.closest('[data-pick]'); if (pk) { const x = lastResults[+pk.dataset.pick]; if (x && editId) { applyPick(editId, x); toast('표지와 소개를 바꿨어요'); } return; }
@@ -1592,6 +1594,61 @@ function seenDialog(key) {
   document.body.appendChild(d);
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-dw]'); if (b) { e.preventDefault(); e.stopPropagation(); seenDialog(b.dataset.dw); } }, true);
+/* ---------- 만화책: 앱 안에서 Download 폴더(하위 폴더 포함)의 압축파일을 목록으로 ----------
+   압축파일 하나 = 작품 하나. 처음엔 고르게 하고, 그다음부터 새 파일은 자동으로 담고 지운 파일은 다 했음으로 */
+const comicTitle = n => n.replace(/\.(zip|cbz|rar|cbr|7z|cb7)$/i, '').replace(/[\[\(【].*?[\]\)】]/g, ' ').replace(/[_]+/g, ' ')
+  .replace(/\d+\s*[-~]\s*\d+\s*권?|전?\s*\d+\s*권/g, ' ').replace(/(^|\s)(완결|완|full|scan|스캔)(?=\s|$)/gi, ' ').replace(/\s+/g, ' ').trim() || n;
+async function comicCover(id, path) { // 권 수·첫 장 표지 (백그라운드)
+  try {
+    const d = JSON.parse(APP.comicInfo(path) || '{}'); const it = items.get(id); if (!it) return;
+    if (d.vols) await patch(id, { vols: d.vols });
+    if (d.cover && !it.img) { const b = await (await fetch(d.cover)).blob(); await setImage(id, new File([b], 'cover.jpg', { type: 'image/jpeg' }), null, true); }
+  } catch (e) { }
+}
+async function addComic(f, k = 0) {
+  const id = newId();
+  await put({ id, title: comicTitle(f.name), type: 'comic', sub: 'book', file: f.path, genres: [], status: 'want', why: f.dir ? `폰 Download/${f.dir}` : '폰 Download 폴더', whyAuto: true, time: 2, energy: 1, prog: '', due: '', img: '', created: Date.now() - k, list: 'mine' });
+  return id;
+}
+function comicChooser(files) {
+  const d = document.createElement('div'); d.className = 'adlg';
+  d.innerHTML = `<div class="adlg-in" role="dialog" aria-modal="true" aria-label="만화책 담기"><h3>폰의 만화책 ${files.length}개</h3><p class="mute small" style="margin:0 0 8px">Download 폴더(하위 폴더 포함)에서 찾은 압축파일이에요. 담을 것만 고르세요. 다음부터는 새로 넣은 파일만 자동으로 담겨요.</p>
+    <div class="abtns" style="margin-bottom:8px"><button type="button" class="abtn" data-all="1">모두 선택</button><button type="button" class="abtn" data-all="0">모두 해제</button></div>
+    <div class="clist">${files.map((f, i) => `<label class="check"><input type="checkbox" data-ci="${i}" checked> <span>${esc(comicTitle(f.name))}<small class="mute"> · ${esc(f.dir || 'Download')} · ${Math.round(f.size / 1048576)}MB</small></span></label>`).join('')}</div>
+    <div class="abtns" style="margin-top:12px"><button type="button" class="abtn pri" id="comicGo">담기</button><button type="button" class="abtn" data-aclose>나중에</button></div></div>`;
+  d.addEventListener('click', async e => {
+    const a = e.target.closest('[data-all]'); if (a) { d.querySelectorAll('[data-ci]').forEach(x => x.checked = a.dataset.all === '1'); return; }
+    if (e.target.closest('#comicGo')) {
+      const pick = [...d.querySelectorAll('[data-ci]:checked')].map(x => files[+x.dataset.ci]); d.remove();
+      apk.comics = files.map(f => f.path); saveSettings(true);
+      let k = 0; const ids = []; for (const f of pick) ids.push([await addComic(f, k++), f.path]);
+      toast(`만화책 ${pick.length}개를 담았어요. 표지를 가져오는 중…`);
+      for (const [id, path] of ids) await comicCover(id, path);
+      return;
+    }
+    if (e.target === d || e.target.closest('[data-aclose]')) { apk.comics = files.map(f => f.path); saveSettings(true); d.remove(); }
+  });
+  document.body.appendChild(d);
+}
+async function syncComics(ask) {
+  if (!APP?.comicFiles) return;
+  if (!ask && document.querySelector('.dlg.on, .adlg')) return; // 다른 창(게임 고르기 등)이 열려 있으면 다음에
+  if (!APP.hasFiles()) { if (ask) { APP.askFiles(); toast('"모든 파일 접근"을 허용하고 돌아오면 만화책을 찾아요', null, null, 8000); } return; }
+  let files; try { files = JSON.parse(APP.comicFiles() || '[]'); } catch (e) { return; }
+  const mine = new Map([...items.values()].filter(i => i.file).map(i => [i.file, i]));
+  if (!Array.isArray(apk.comics) || ask) { const fresh = files.filter(f => !mine.has(f.path)); if (fresh.length) comicChooser(fresh); else if (ask) toast('새로 찾은 만화책이 없어요'); if (!Array.isArray(apk.comics)) { apk.comics = files.map(f => f.path); saveSettings(true); } return; }
+  const seen = new Set(apk.comics), now = new Set(files.map(f => f.path));
+  const fresh = files.filter(f => !seen.has(f.path) && !mine.has(f.path)), gone = [...mine.values()].filter(i => !now.has(i.file) && i.status !== 'done');
+  apk.comics = [...now]; saveSettings(true);
+  if (!fresh.length && !gone.length) return;
+  const undo = []; let k = 0;
+  for (const f of fresh) { const id = await addComic(f, k++); undo.push(['del', id]); comicCover(id, f.path); }
+  for (const i of gone) { undo.push(['status', i.id, i.status]); await patch(i.id, { status: 'done', upd: Date.now() }); }
+  toast([fresh.length ? `새 만화책 ${fresh.length}개 담음` : '', gone.length ? `지운 만화책 ${gone.length}개 다 했음으로` : ''].filter(Boolean).join(' · '), '되돌리기', async () => {
+    for (const [t, id, st] of undo) { if (t === 'del') await del(id); else await patch(id, { status: st }); } toast('되돌렸어요');
+  }, 10000);
+}
+if (APP?.comicFiles) { $('#comicBtn').hidden = false; $('#comicBtn').addEventListener('click', () => { $('#setDlg')?.classList.remove('on'); syncComics(true); }); }
 function route() {
   // 같이 시간 나면 (#out): 짬 나면의 탭·빠른 추가는 숨김
   const out = location.hash.startsWith('#out');
@@ -1738,6 +1795,7 @@ async function syncInstalled() {
   if (!APP) return;
   let list; try { list = JSON.parse(APP.installedApps() || '[]'); } catch (e) { return; }
   const now = new Set(list.map(a => a.pkg));
+  if (!Array.isArray(apk.apps) && !list.length) { apk.apps = []; saveSettings(true); return; }
   if (!Array.isArray(apk.apps)) { // 처음: 무엇을 담을지 직접 고르게 (지금 가져오기 창 그대로)
     return startImport(list.map(a => `${a.pkg} ${a.name}`).join('\n'));
   }
@@ -1805,7 +1863,7 @@ async function start() {
   await Promise.all([loadAll(), loadSettings()]); subscribe(); loadAir();
   startOut(sb, user, toast);
   if (location.hash === '#import') { location.hash = ''; await takeShared(); }
-  if (APP) { window.jjamTakeShared = () => { const t = APP.takeShared(); if (t) { route(); sharedIn(t); return true; } return false; }; if (!window.jjamTakeShared()) setTimeout(syncInstalled, 1200); document.addEventListener('visibilitychange', () => { if (!document.hidden) syncInstalled(); }); }
+  if (APP) { window.jjamTakeShared = () => { const t = APP.takeShared(); if (t) { route(); sharedIn(t); return true; } return false; }; if (!window.jjamTakeShared()) setTimeout(() => { syncInstalled(); setTimeout(() => syncComics(), 1500); }, 1200); document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncInstalled(); syncComics(); } }); }
   // 공유 메뉴로 들어온 텍스트 (GET: ./?title=&text=&url=)
   const sp = new URLSearchParams(location.search);
   if (sp.has('text') || sp.has('title')) { const t = [sp.get('title'), sp.get('text'), sp.get('url')].filter(Boolean).join('\n'); history.replaceState(null, '', location.pathname); if (t) { route(); sharedIn(t); } }
