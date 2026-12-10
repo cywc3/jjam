@@ -68,7 +68,7 @@ function poster(it, extra = '') {
   else if (it.status === 'paused') due = '<span class="tag">하다 말았음</span>';
   else if (dd !== null && it.status !== 'done') due = dd < 0 ? '<span class="tag due">기한 지남</span>' : dd <= 30 ? `<span class="tag due">${dd === 0 ? '오늘까지' : 'D-' + dd}</span>` : '';
   const pl = it.pkg && /^[\w.]+$/.test(it.pkg) && isAndroid ? `<button class="plus" data-launch="${esc(it.pkg)}" aria-label="${esc(it.title)} 실행">▶ 실행</button>`
-    : it.file && APP?.openComic ? `<button class="plus" data-comic="${esc(it.id)}" aria-label="${esc(it.title)} 읽기">▶ ${it.files?.length > 1 ? esc(((it.prog || '').match(/\d+\s*권/) || ['1권'])[0]) : '읽기'}</button>`
+
     : it.status === 'doing' && (it.type === 'tv' || it.type === 'comic') ? `<button class="plus" data-plus="${esc(it.id)}" aria-label="${esc(it.title)} 다음 ${it.sub === 'book' ? '권' : '화'} 봤음">+1${it.sub === 'book' ? '권' : '화'}</button>` : '';
   return `<div class="poster ${u ? 'img' : ''} ${extra}" role="button" tabindex="0" data-id="${esc(it.id)}" aria-label="${esc(it.title)}, ${SL[it.status]}. 탭하면 ${SL[NEXT[it.status]]}로" style="${bg}">
     <svg class="gl" aria-hidden="true"><use href="#g-${esc(vis(it))}"/></svg>
@@ -408,7 +408,27 @@ async function searchWiki(query) {
   const [ko, en] = await Promise.all([one('ko', query).catch(() => []), one('en', enQ).catch(() => [])]);
   const seen = new Set(); return [...ko, ...en].filter(x => !seen.has(x.img) && seen.add(x.img)).slice(0, 12);
 }
-const SEARCH = { tv: searchTV, game: searchRAWG, mobile: searchApps, wiki: searchWiki, act: searchPhotos };
+// 만화·웹툰: AniList 공개 API (키 없음). 한국 웹툰은 한글 원제, 일본 만화도 한글 별칭으로 찾아짐
+const AL_G = { Action: '액션', Comedy: '코미디', Drama: '드라마', Fantasy: '판타지', Horror: '공포', Mystery: '미스터리', Psychological: '스릴러', Romance: '로맨스', 'Sci-Fi': 'SF', 'Slice of Life': '일상', Sports: '스포츠', Thriller: '스릴러', Supernatural: '판타지' };
+async function searchComic(query, sub) {
+  const q = `query($s:String){Page(perPage:12){media(search:$s,type:MANGA,isAdult:false,sort:[SEARCH_MATCH,POPULARITY_DESC]){id title{native romaji} synonyms countryOfOrigin status volumes genres coverImage{large medium}}}}`;
+  const r = await fetch('https://graphql.anilist.co', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ query: q, variables: { s: query } }) });
+  if (!r.ok) throw new Error('AniList ' + r.status);
+  const list = (await r.json()).data?.Page?.media || [];
+  const ko = t => /[가-힣]/.test(t || '');
+  if (sub === 'webtoon') list.sort((a, b) => (b.countryOfOrigin === 'KR') - (a.countryOfOrigin === 'KR'));
+  return list.filter(m => safeUrl(m.coverImage?.large)).map(m => {
+    const name = [m.title.native, ...(m.synonyms || [])].find(ko) || m.title.native || m.title.romaji;
+    const g = [...new Set((m.genres || []).map(x => AL_G[x]).filter(Boolean))].slice(0, 3);
+    return {
+      img: m.coverImage.large, thumb: m.coverImage.medium || m.coverImage.large, name,
+      sub: [m.countryOfOrigin === 'KR' ? '웹툰' : m.countryOfOrigin === 'JP' ? '일본 만화' : '만화', m.status === 'FINISHED' ? '완결' : m.status === 'RELEASING' ? '연재 중' : '', m.volumes ? m.volumes + '권' : '', g.join('·')].filter(Boolean).join(' · '),
+      ref: { src: 'anilist', id: m.id },
+      meta: { type: 'comic', ...(sub ? { sub } : {}), genres: g, setTitle: true }
+    };
+  });
+}
+const SEARCH = { tv: searchTV, game: searchRAWG, mobile: searchApps, webtoon: q => searchComic(q, 'webtoon'), book: q => searchComic(q, 'book'), comic: q => searchComic(q), wiki: searchWiki, act: searchPhotos };
 
 let lastResults = [];
 async function runPicker() {
