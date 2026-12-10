@@ -372,6 +372,34 @@ public class MainActivity extends Activity {
             return hasFiles() ? Comics.info(path) : "{}";
         }
 
+        static final String NOOK = "com.cywc3.mananook";
+
+        /** 만화책 뷰어(mana-nook)가 깔려 있나 */
+        @JavascriptInterface
+        public boolean hasNook() {
+            return getPackageManager().getLaunchIntentForPackage(NOOK) != null;
+        }
+
+        /** 만화책 뷰어로 열기: 작품의 파일 경로들(JSON 배열)을 넘기면 뷰어가 읽던 권을 골라 이어서 열어 줌 */
+        @JavascriptInterface
+        public boolean readComic(String pathsJson) {
+            try {
+                JSONArray a = new JSONArray(pathsJson);
+                ArrayList<String> ps = new ArrayList<>();
+                for (int k = 0; k < a.length(); k++) if (new File(a.getString(k)).exists()) ps.add(a.getString(k));
+                if (ps.isEmpty() || !hasNook()) return false;
+                Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("mananook://open"))
+                        .setPackage(NOOK)
+                        .putExtra("paths", ps.toArray(new String[0]));
+                runOnUiThread(() -> {
+                    try { startActivity(i); } catch (Exception e) { startActivity(getPackageManager().getLaunchIntentForPackage(NOOK)); }
+                });
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
         /** 만화책 파일을 Perfect Viewer(없으면 고르는 창)로 열기 */
         @JavascriptInterface
         public boolean openComic(String path) {

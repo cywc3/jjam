@@ -42,6 +42,10 @@ const SHELF = 'io.github.xtratter.appshelf';
 const shelfUrl = () => `intent://launch#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=${SHELF};S.browser_fallback_url=${encodeURIComponent('https://f-droid.org/packages/' + SHELF + '/')};end`;
 // 짬 나면 안드로이드 앱 안에서 열렸을 때 앱이 넣어 주는 연결 (설치된 앱 목록, 앱 실행, 공유 받은 내용)
 const APP = window.JjamApp || null;
+// 만화책 뷰어(mana-nook)가 깔려 있나: 앱에서 돌아올 때마다 다시 확인
+let nookOk = null;
+const hasNook = () => { if (nookOk === null) { try { nookOk = !!APP?.hasNook?.(); } catch (e) { nookOk = false; } } return nookOk; };
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') nookOk = null; });
 const launchUrl = pkg => `intent://launch#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=${pkg};end`;
 const genresTmdb = ids => [...new Set((ids || []).map(i => TMDB_G[i]).filter(Boolean))].slice(0, 4);
 const genresRawg = slugs => [...new Set((slugs || []).map(g => RAWG_G[g]).filter(Boolean))].slice(0, 4);
@@ -69,6 +73,7 @@ function poster(it, extra = '') {
   else if (dd !== null && it.status !== 'done') due = dd < 0 ? '<span class="tag due">기한 지남</span>' : dd <= 30 ? `<span class="tag due">${dd === 0 ? '오늘까지' : 'D-' + dd}</span>` : '';
   const pl = it.pkg && /^[\w.]+$/.test(it.pkg) && isAndroid ? `<button class="plus" data-launch="${esc(it.pkg)}" aria-label="${esc(it.title)} 실행">▶ 실행</button>`
 
+    : it.type === 'comic' && it.file && hasNook() ? `<button class="plus" data-comic="${esc(it.id)}" aria-label="${esc(it.title)} 만화책 뷰어로 읽기">▶ 읽기</button>`
     : it.status === 'doing' && (it.type === 'tv' || it.type === 'comic') ? `<button class="plus" data-plus="${esc(it.id)}" aria-label="${esc(it.title)} 다음 ${it.sub === 'book' ? '권' : '화'} 봤음">+1${it.sub === 'book' ? '권' : '화'}</button>` : '';
   return `<div class="poster ${u ? 'img' : ''} ${extra}" role="button" tabindex="0" data-id="${esc(it.id)}" aria-label="${esc(it.title)}, ${SL[it.status]}. 탭하면 ${SL[NEXT[it.status]]}로" style="${bg}">
     <svg class="gl" aria-hidden="true"><use href="#g-${esc(vis(it))}"/></svg>
@@ -584,7 +589,7 @@ document.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - sx, e
 document.addEventListener('contextmenu', e => { const p = e.target.closest('.poster'); if (!p) return; e.preventDefault(); cancelLp(); if (Date.now() - lpAt > 800) openEdit(p.dataset.id); });
 document.addEventListener('click', e => {
   const pb = e.target.closest('[data-plus]'); if (pb) { e.stopPropagation(); return bump(pb.dataset.plus); }
-  const cb = e.target.closest('[data-comic]'); if (cb) { e.stopPropagation(); const ci = items.get(cb.dataset.comic); if (ci && !APP.openComic(comicPath(ci))) toast('파일을 찾지 못했어요 (옮기거나 지웠나요?)'); return; }
+  const cb = e.target.closest('[data-comic]'); if (cb) { e.stopPropagation(); const ci = items.get(cb.dataset.comic); if (ci && !APP.readComic(JSON.stringify(filesOf(ci)))) toast('파일을 찾지 못했어요 (옮기거나 지웠나요?)'); return; }
   const lb = e.target.closest('[data-launch]'); if (lb) { e.stopPropagation(); if (APP) APP.launch(lb.dataset.launch); else location.href = launchUrl(lb.dataset.launch); return; }
   const ed = e.target.closest('[data-edit]'); if (ed) return openEdit(ed.dataset.edit);
   const pk = e.target.closest('[data-pick]'); if (pk) { const x = lastResults[+pk.dataset.pick]; if (x && editId) { applyPick(editId, x); toast('표지와 소개를 바꿨어요'); } return; }
