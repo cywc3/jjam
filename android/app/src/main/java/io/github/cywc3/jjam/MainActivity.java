@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
@@ -262,6 +263,61 @@ public class MainActivity extends Activity {
         }
     }
 
+    void updState(String st, String v) {
+        String js = "window.jjamUpd && window.jjamUpd(" + JSONObject.quote(st) + "," + JSONObject.quote(v == null ? "" : v) + ")";
+        runOnUiThread(() -> web.evaluateJavascript(js, null));
+    }
+
+    /** APK 를 받아 캐시에 두고 설치 화면 띄우기 (GitHub 는 다른 주소로 넘겨주므로 따라감) */
+    void downloadAndInstall(String url) {
+        File dir = new File(getCacheDir(), "upd");
+        dir.mkdirs();
+        File out = new File(dir, "jjam.apk");
+        try {
+            java.net.HttpURLConnection c = null;
+            String u = url;
+            for (int i = 0; i < 6; i++) {
+                c = (java.net.HttpURLConnection) new java.net.URL(u).openConnection();
+                c.setInstanceFollowRedirects(false);
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(30000);
+                int code = c.getResponseCode();
+                if (code >= 300 && code < 400) {
+                    String loc = c.getHeaderField("Location");
+                    c.disconnect();
+                    if (loc == null || !loc.startsWith("https://")) throw new Exception("이상한 주소로 넘어감");
+                    u = loc;
+                    continue;
+                }
+                if (code != 200) throw new Exception("HTTP " + code);
+                break;
+            }
+            long len = c.getContentLengthLong(), got = 0;
+            int lastPct = -1;
+            try (InputStream in = c.getInputStream(); java.io.FileOutputStream fo = new java.io.FileOutputStream(out)) {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    fo.write(buf, 0, n);
+                    got += n;
+                    int pct = len > 0 ? (int) (got * 100 / len) : -1;
+                    if (pct != lastPct && pct % 5 == 0) { lastPct = pct; updState("p", String.valueOf(pct)); }
+                }
+            }
+            c.disconnect();
+            if (got < 100000) throw new Exception("파일이 너무 작음");
+            updState("ok", "");
+            Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".files", out);
+            Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            runOnUiThread(() -> {
+                try { startActivity(i); } catch (Exception e) { updState("err", "설치 화면을 열 수 없어요"); }
+            });
+        } catch (Exception e) {
+            updState("err", String.valueOf(e.getMessage()));
+        }
+    }
+
     String versionName() {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
@@ -451,6 +507,61 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void setModal(boolean open) {
             modalOpen = open;
+        }
+
+        /** 게임 플레이타임: '사용 정보 접근'이 켜져 있는지 */
+        @JavascriptInterface
+        public boolean hasUsage() {
+            return Play.allowed(MainActivity.this);
+        }
+
+        /** '사용 정보 접근' 설정 화면 열기 (목록에서 '짬 나면'을 켜면 됨) */
+        @JavascriptInterface
+        public void askUsage() {
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:" + getPackageName())));
+                } catch (Exception e) {
+                    try { startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)); } catch (Exception ignored) { }
+                }
+            });
+        }
+
+        /** ["패키지",...] → {패키지: {d:{"2026-12-11":분}, total:밀리초, last:밀리초}} */
+        @JavascriptInterface
+        public String usage(String pkgsJson) {
+            return Play.usage(MainActivity.this, pkgsJson);
+        }
+
+        /** 앱 버전 번호 (Releases 의 app-v1.0.N 의 N 과 같음) */
+        @JavascriptInterface
+        public int versionCode() {
+            try {
+                PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+                return Build.VERSION.SDK_INT >= 28 ? (int) pi.getLongVersionCode() : pi.versionCode;
+            } catch (Exception e) {
+                return 0;
+            }
+        }
+
+        /**
+         * 새 버전 받아 설치: 이 저장소 Releases 의 APK 만 받음.
+         * 돌려주는 값: "perm"(설치 허용 화면을 열었음 — 켜고 다시 누르기), "start"(받는 중), "bad"(주소가 이상함)
+         * 받는 동안·끝나면 웹의 window.jjamUpd(상태, 값) 을 부름: ("p", 0~100) / ("ok") / ("err", 이유)
+         */
+        @JavascriptInterface
+        public String installUpdate(String url) {
+            if (url == null || !url.startsWith("https://github.com/cywc3/jjam/releases/download/") || !url.endsWith(".apk")) return "bad";
+            if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                runOnUiThread(() -> {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+                    } catch (Exception ignored) { }
+                });
+                return "perm";
+            }
+            new Thread(() -> downloadAndInstall(url)).start();
+            return "start";
         }
 
         @JavascriptInterface

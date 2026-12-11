@@ -2,4 +2,6 @@
 <!-- 만화책 파일을 Perfect Viewer 같은 다른 앱에 넘겨줄 때 쓰는 경로 (내장 저장공간) -->
 <paths>
     <external-path name="ext" path="." />
+    <!-- 새 버전 APK (받아서 설치 화면에 넘김) -->
+    <cache-path name="upd" path="upd/" />
 </paths>
