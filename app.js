@@ -1666,6 +1666,31 @@ function comicPath(it) {
   const fs = filesOf(it); if (fs.length < 2) return fs[0];
   const n = +((it.prog || '').match(/(\d+)\s*권/) || [])[1] || 1; return fs[Math.min(fs.length, Math.max(1, n)) - 1];
 }
+// 만화책 뷰어(mana-nook)에서 읽은 만큼 카드에 적기: 앱이 열릴 때마다 뷰어의 기록을 읽어 와서
+// 마지막으로 읽은 권·쪽을 진도로("3권 45/180쪽"), 처음 읽기 시작하면 '하는 중'으로, 다 읽으면 '다 했음'으로 바꿀지 물어봄
+async function nookProgress() {
+  if (!APP?.comicProgress) return;
+  let rows; try { rows = JSON.parse(APP.comicProgress() || '[]'); } catch (e) { return; }
+  if (!rows.length) return;
+  const byPath = new Map(); for (const r of rows) (byPath.get(r.path) || byPath.set(r.path, []).get(r.path)).push(r);
+  for (const it of [...items.values()]) {
+    if (it.type !== 'comic') continue;
+    const fs = filesOf(it); if (!fs.length) continue;
+    // 권 순서: 파일 순서대로, 한 파일 안에 여러 권이면 그 안에서 제목 순
+    const vols = [];
+    for (const p of fs) { const rs = (byPath.get(p) || []).slice().sort((a, b) => natCmp(a.title, b.title)); if (rs.length) vols.push(...rs); else vols.push(null); }
+    const read = vols.filter(r => r && r.at > 0); if (!read.length) continue;
+    const cur = read.reduce((a, b) => b.at > a.at ? b : a);
+    if ((it.readAt || 0) >= cur.at) continue; // 이미 적은 기록
+    const n = vols.indexOf(cur) + 1, total = vols.length, allDone = vols.every(r => r && r.fin);
+    const page = cur.fin ? '다 읽음' : cur.pages ? `${Math.min(cur.last + 1, cur.pages)}/${cur.pages}쪽` : `${cur.last + 1}쪽`;
+    const ch = { prog: allDone ? (total > 1 ? `${total}권 다 읽음` : '다 읽음') : total > 1 ? `${n}권 ${page}` : page, readAt: cur.at };
+    if (total > 1 && total !== it.vols) ch.vols = total;
+    if (it.status === 'want' || it.status === 'paused') { ch.status = 'doing'; ch.upd = Date.now(); }
+    await patch(it.id, ch);
+    if (allDone && it.status !== 'done') toast(`"${it.title}" 다 읽었어요`, '다 했음으로', () => patch(it.id, { status: 'done', upd: Date.now() }), 10000);
+  }
+}
 // 예전에 권별로 따로 담긴 항목들을 한 작품으로 합치기
 async function mergeComics() {
   const its = [...items.values()].filter(i => i.type === 'comic' && filesOf(i).length);
@@ -1945,7 +1970,7 @@ async function start() {
   await Promise.all([loadAll(), loadSettings()]); subscribe(); loadAir();
   startOut(sb, user, toast);
   if (location.hash === '#import') { location.hash = ''; await takeShared(); }
-  if (APP) { window.jjamTakeShared = () => { const t = APP.takeShared(); if (t) { route(); sharedIn(t); return true; } return false; }; if (!window.jjamTakeShared()) setTimeout(() => { syncInstalled(); setTimeout(() => syncComics(), 1500); }, 1200); document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => Promise.resolve(loadingP).catch(() => { }).then(() => { syncInstalled(); syncComics(); }), 0); }); /* 목록을 다시 받은 뒤에 맞춤 (동시에 하면 바꾼 게 덮어써짐) */ }
+  if (APP) { window.jjamTakeShared = () => { const t = APP.takeShared(); if (t) { route(); sharedIn(t); return true; } return false; }; if (!window.jjamTakeShared()) setTimeout(() => { syncInstalled(); setTimeout(() => syncComics().catch(() => { }).then(nookProgress), 1500); }, 1200); document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => Promise.resolve(loadingP).catch(() => { }).then(() => { syncInstalled(); syncComics().catch(() => { }).then(nookProgress); }), 0); }); /* 목록을 다시 받은 뒤에 맞춤 (동시에 하면 바꾼 게 덮어써짐) */ }
   // 공유 메뉴로 들어온 텍스트 (GET: ./?title=&text=&url=)
   const sp = new URLSearchParams(location.search);
   if (sp.has('text') || sp.has('title')) { const t = [sp.get('title'), sp.get('text'), sp.get('url')].filter(Boolean).join('\n'); history.replaceState(null, '', location.pathname); if (t) { route(); sharedIn(t); } }

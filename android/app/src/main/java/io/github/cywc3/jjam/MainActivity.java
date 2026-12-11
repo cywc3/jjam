@@ -400,6 +400,30 @@ public class MainActivity extends Activity {
             }
         }
 
+        /** 만화책 뷰어의 읽은 기록: [{path, title, series, pages, last, max, fin, at}] (뷰어가 없거나 예전 버전이면 []) */
+        @JavascriptInterface
+        public String comicProgress() {
+            JSONArray out = new JSONArray();
+            try (android.database.Cursor c = getContentResolver().query(Uri.parse("content://com.cywc3.mananook.progress/books"), null, null, null, null)) {
+                if (c == null) return "[]";
+                while (c.moveToNext()) {
+                    JSONObject o = new JSONObject();
+                    o.put("path", c.getString(c.getColumnIndexOrThrow("path")));
+                    o.put("title", c.getString(c.getColumnIndexOrThrow("title")));
+                    o.put("series", c.getString(c.getColumnIndexOrThrow("series")));
+                    o.put("pages", c.getInt(c.getColumnIndexOrThrow("pages")));
+                    o.put("last", c.getInt(c.getColumnIndexOrThrow("last")));
+                    o.put("max", c.getInt(c.getColumnIndexOrThrow("max")));
+                    o.put("fin", c.getInt(c.getColumnIndexOrThrow("finished")) != 0);
+                    o.put("at", c.getLong(c.getColumnIndexOrThrow("read_at")));
+                    out.put(o);
+                }
+            } catch (Exception e) {
+                return "[]";
+            }
+            return out.toString();
+        }
+
         /** 만화책 파일을 Perfect Viewer(없으면 고르는 창)로 열기 */
         @JavascriptInterface
         public boolean openComic(String path) {

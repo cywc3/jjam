@@ -10,6 +10,9 @@
 
     <!-- 홈 화면에 아이콘이 있는 앱만 볼 수 있게 (전체 앱 목록 권한은 쓰지 않음) -->
     <queries>
+        <!-- 만화책 뷰어: 읽은 기록 읽어 오기 -->
+        <package android:name="com.cywc3.mananook" />
+        <provider android:authorities="com.cywc3.mananook.progress" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
