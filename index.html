@@ -63,6 +63,7 @@
   </form>
   <button class="iconbtn" id="setBtn" aria-label="설정">⚙</button>
 </header>
+<div class="updbar" id="updBar" hidden><span id="updMsg">새 버전이 나왔어요</span><button type="button" class="btn" id="updGo">설치</button><button type="button" class="updx" id="updLater" aria-label="나중에">나중에</button></div>
 <nav class="tabs wrap" aria-label="화면"><a href="#" data-tab="mine" aria-current="page">내 목록</a><a href="#together" data-tab="together">같이 보는 목록</a><a href="#discover" data-tab="discover">요즘 뜨는 것</a><a href="#explore" data-tab="explore">탐색</a></nav>
 
 <main id="mine">
@@ -207,6 +208,7 @@
     <label class="fld"><span>왜 보고 싶었더라?</span><textarea id="fWhy" placeholder="누가 추천했는지, 뭐에 끌렸는지"></textarea></label>
     <div class="fld" id="fAirBox" hidden><span>방송 요일 <small class="mute">매주 나오는 예능·시리즈</small></span><div class="segs" id="fDays"></div><div class="segs" style="margin-top:6px"><a class="chip" id="fNaver" target="_blank" rel="noopener" style="text-decoration:none">네이버 방송정보 ↗</a><button type="button" class="chip" id="fSkip" hidden>이번 주 결방이었어요 → 다음 주로</button></div></div>
     <p class="mute small" id="fAir" hidden></p>
+    <div class="fld" id="fPlay" hidden><span>플레이타임 <small class="mute">폰이 잰 화면에 켜 둔 시간</small></span><div class="pbars" id="fPlayBars"></div><p class="mute small" id="fPlaySum"></p></div>
     <div class="row2">
       <label class="fld"><span>어디까지 했나</span><input id="fProg" placeholder="예: 8화, 2막 보스 앞"></label>
       <label class="fld"><span>이때까지 해야 함</span><input id="fDue" type="date"></label>
@@ -224,7 +226,7 @@
     <div class="fld"><span>앱 로그인용 비밀번호 <small class="mute">안드로이드 앱에서 메일 없이 로그인</small></span><div class="coderow"><input id="sPw" type="password" autocomplete="new-password" placeholder="6자 이상"><button type="button" class="chip" id="sPwBtn">비밀번호 정하기</button></div></div>
     <label class="fld"><span>RAWG API 키 <small class="mute">게임 표지</small></span><input id="sRawg" placeholder="32자리 키"></label>
     <label class="check"><input type="checkbox" id="sAuto"> 새로 담을 때 표지·정보 자동으로 채우기</label>
-    <div class="fld"><span>폰 게임</span><div class="segs"><button type="button" class="chip" id="impBtn">폰 게임 가져오기</button><button type="button" class="chip" id="shelfBtn2">AppShelf 열기</button><button type="button" class="chip" id="comicBtn" hidden>폰 만화책 찾기</button><a class="chip" id="appDl" hidden href="https://github.com/cywc3/jjam/releases/latest/download/jjam.apk">안드로이드 앱 받기</a></div></div>
+    <div class="fld"><span>폰 게임</span><div class="segs"><button type="button" class="chip" id="impBtn">폰 게임 가져오기</button><button type="button" class="chip" id="shelfBtn2">AppShelf 열기</button><button type="button" class="chip" id="comicBtn" hidden>폰 만화책 찾기</button><button type="button" class="chip" id="playBtn" hidden>게임 플레이타임 켜기</button><a class="chip" id="appDl" hidden href="https://github.com/cywc3/jjam/releases/latest/download/jjam.apk">안드로이드 앱 받기</a></div></div>
     <div class="fld"><span>왓챠피디아 평가 <small class="mute">목록엔 안 넣고 "봤음" 표시용</small></span><div class="segs"><label class="chip">CSV 가져오기<input type="file" accept=".csv,text/csv" id="wFile" hidden></label><button type="button" class="chip" id="wClear" hidden>지우기</button></div><small class="mute" id="wNote"></small></div>
     <div class="fld"><span>백업</span><div class="segs"><button type="button" class="chip" id="expBtn">JSON 내보내기</button><label class="chip">JSON 가져오기<input type="file" accept="application/json,.json" id="impFile" hidden></label></div></div>
     <p class="mute small" id="who"></p>

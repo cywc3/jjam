@@ -78,7 +78,7 @@ function poster(it, extra = '') {
   return `<div class="poster ${u ? 'img' : ''} ${extra}" role="button" tabindex="0" data-id="${esc(it.id)}" aria-label="${esc(it.title)}, ${SL[it.status]}. 탭하면 ${SL[NEXT[it.status]]}로" style="${bg}">
     <svg class="gl" aria-hidden="true"><use href="#g-${esc(vis(it))}"/></svg>
     <div class="tags"><span class="tag">${KIND[kindOf(it)]}</span>${it.vols > 1 ? `<span class="tag">${it.vols}권</span>` : ''}${due}${(it.genres || []).filter(g => g !== KIND[kindOf(it)]).slice(0, 2).map(g => `<span class="tag">${esc(g)}</span>`).join('')}</div>
-    <div style="${pl ? 'padding-right:64px' : ''}"><div class="ptitle">${esc(it.title)}</div>${it.prog && it.status === 'doing' ? `<span class="pprog">▶ ${esc(it.prog)}</span>` : ''}${it.why ? `<div class="pwhy">${esc(it.why)}</div>` : ''}</div>${pl}
+    <div style="${pl ? 'padding-right:64px' : ''}"><div class="ptitle">${esc(it.title)}</div>${it.prog && it.status === 'doing' ? `<span class="pprog">▶ ${esc(it.prog)}</span>` : ''}${playLine(it)}${it.why ? `<div class="pwhy">${esc(it.why)}</div>` : ''}</div>${pl}
   </div>`;
 }
 /* ---------- 매주 나오는 시리즈: TMDB 방영 정보로 '새 화 기다리는 중' 가려내기 ---------- */
@@ -753,6 +753,7 @@ function openEdit(id, focusPicker) {
   fillForm(it);
   pSrc = kindOf(it) === 'mobile' ? 'mobile' : it.type; $('#pq').value = pSrc === 'mobile' && it.pkg ? cleanName(it.title, it.pkg) : it.title; seg($('#pSrc'), pSrc, 'data-s');
   syncFind(); $('#pgrid').innerHTML = ''; lastResults = [];
+  drawPlay(it);
   syncPrev(); $('#delBtn').textContent = '삭제'; $('#delBtn').dataset.sure = '';
   $('#dlg').classList.add('on');
   if (focusPicker) runPicker(); else setTimeout(() => $('#fTitle').focus(), 30);
@@ -2041,4 +2042,125 @@ if (APP && APP.setModal) {
   let last = null;
   const upd = () => { const m = !!document.querySelector('.dlg.on, .adlg'); if (m !== last) { last = m; APP.setModal(m); } };
   new MutationObserver(upd).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] }); upd();
+}
+
+/* ---------- 모바일 게임 플레이타임 (앱: 안드로이드 '사용 정보 접근') ---------- */
+const dkey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const hm = m => m >= 60 ? `${Math.floor(m / 60)}시간${m % 60 && m < 600 ? ` ${m % 60}분` : ''}` : `${m}분`;
+function playOf(it) {
+  const p = it.play; if (!p) return null;
+  const d = p.d || {}, sum = Object.values(d).reduce((a, b) => a + b, 0);
+  const wk = new Date(); wk.setDate(wk.getDate() - 6); const wk0 = dkey(wk);
+  const week = Object.entries(d).filter(([k]) => k >= wk0).reduce((a, [, v]) => a + v, 0);
+  return { total: Math.max(p.t || 0, sum), week, last: p.last || 0, d };
+}
+function playLine(it) {
+  const p = playOf(it); if (!p || !p.total) return '';
+  const h = m => m >= 60 ? `${Math.floor(m / 60)}시간` : `${m}분`;
+  return `<span class="pplay">🕹 ${h(p.total)}${p.week ? ` · 이번 주 ${h(p.week)}` : ''}</span>`;
+}
+function agoTxt(t) {
+  const days = Math.floor((Date.now() - t) / 86400000);
+  return days <= 0 ? '오늘' : days === 1 ? '어제' : days < 30 ? `${days}일 전` : `${Math.floor(days / 30)}달 전`;
+}
+function drawPlay(it) {
+  const p = playOf(it), box = $('#fPlay');
+  if (!p || !p.total) { box.hidden = true; return; }
+  const days = [...Array(7)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() - 6 + i); return [d, p.d[dkey(d)] || 0]; });
+  const max = Math.max(30, ...days.map(x => x[1]));
+  $('#fPlayBars').innerHTML = days.map(([d, m]) => `<div class="pbar" title="${d.getMonth() + 1}/${d.getDate()} ${hm(m)}"><i style="height:${Math.round(m / max * 100)}%"></i><small>${'일월화수목금토'[d.getDay()]}</small></div>`).join('');
+  $('#fPlaySum').textContent = `총 ${hm(p.total)} · 최근 7일 ${hm(p.week)}${p.last ? ` · 마지막으로 한 날 ${agoTxt(p.last)}` : ''}`;
+  box.hidden = false;
+}
+let playBusy = false;
+async function syncPlay() {
+  if (!APP || !APP.usage || playBusy) return;
+  if (!APP.hasUsage()) { $('#playBtn').hidden = false; askPlayOnce(); return; }
+  $('#playBtn').hidden = true;
+  const mine = [...items.values()].filter(i => i.pkg && /^[\w.]+$/.test(i.pkg) && !i.trash);
+  if (!mine.length) return;
+  playBusy = true;
+  try {
+    let u = {}; try { u = JSON.parse(APP.usage(JSON.stringify([...new Set(mine.map(i => i.pkg))])) || '{}'); } catch (e) { }
+    const old = dkey(new Date(Date.now() - 400 * 86400000));
+    for (const it of mine) {
+      const x = u[it.pkg]; if (!x) continue;
+      const cur = items.get(it.id); if (!cur) continue;
+      const p = { d: { ...(cur.play?.d || {}) }, t: cur.play?.t || 0, last: cur.play?.last || 0 };
+      for (const [k, v] of Object.entries(x.d || {})) if (v > (p.d[k] || 0)) p.d[k] = v;
+      for (const k of Object.keys(p.d)) if (k < old || !p.d[k]) delete p.d[k];
+      p.t = Math.max(p.t, Math.round((x.total || 0) / 60000));
+      p.last = Math.max(p.last, x.last || 0);
+      if (JSON.stringify(p) !== JSON.stringify({ d: cur.play?.d || {}, t: cur.play?.t || 0, last: cur.play?.last || 0 })) {
+        const ch = { play: p };
+        // 하고 싶음에 있던 게임을 오늘 10분 넘게 했으면 하는 중으로
+        if (cur.status === 'want' && (p.d[dkey(new Date())] || 0) >= 10) { ch.status = 'doing'; toast(`${cur.title}: 하는 중으로 옮겼어요`); }
+        await patch(it.id, ch);
+      }
+    }
+    staleAsk();
+  } finally { playBusy = false; }
+}
+// 하는 중인데 2주 넘게 안 한 게임: 하다 만 것으로 옮길지 한 번만 물어봄
+function staleAsk() {
+  const now = Date.now();
+  const s = [...items.values()].find(i => i.pkg && i.status === 'doing' && i.play?.last && now - i.play.last > 14 * 86400000 && i.play.asked !== i.play.last);
+  if (!s) return;
+  patch(s.id, { play: { ...s.play, asked: s.play.last } });
+  toast(`${s.title}: ${agoTxt(s.play.last)}부터 안 했어요`, '하다 만 것으로', async () => { await patch(s.id, { status: 'paused' }); toast('하다 만 것으로 옮겼어요'); }, 12000);
+}
+function askPlayOnce() {
+  try { if (localStorage.getItem('jjam-playask')) return; localStorage.setItem('jjam-playask', '1'); } catch (e) { return; }
+  if (![...items.values()].some(i => i.pkg)) return;
+  toast('게임 플레이타임을 보려면 사용 정보 접근을 켜 주세요', '켜기', () => APP.askUsage(), 12000);
+}
+$('#playBtn').addEventListener('click', () => { if (APP?.askUsage) { APP.askUsage(); toast("목록에서 '짬 나면'을 켜고 돌아오세요"); } });
+
+/* ---------- 앱 새 버전: Releases 의 최신 APK 를 받아 바로 설치 ---------- */
+const REL = 'https://api.github.com/repos/cywc3/jjam/releases/latest';
+function myCode() {
+  if (!APP) return 0;
+  if (APP.versionCode) return +APP.versionCode() || 0;
+  const m = String(APP.version?.() || '').match(/^1\.0\.(\d+)/); return m ? +m[1] : 0;
+}
+async function checkUpdate() {
+  if (!APP) return;
+  let r = null;
+  try { const c = JSON.parse(sessionStorage.getItem('jjam-rel') || 'null'); if (c && Date.now() - c.at < 3600000) r = c.r; } catch (e) { }
+  if (!r) {
+    try {
+      const j = await (await fetch(REL, { headers: { accept: 'application/vnd.github+json' } })).json();
+      const a = (j.assets || []).find(x => /\.apk$/.test(x.name));
+      const m = String(j.tag_name || '').match(/^app-v1\.0\.(\d+)$/);
+      if (!a || !m) return;
+      r = { n: +m[1], url: a.browser_download_url, notes: j.name || '' };
+      try { sessionStorage.setItem('jjam-rel', JSON.stringify({ at: Date.now(), r })); } catch (e) { }
+    } catch (e) { return; }
+  }
+  const mine = myCode();
+  if (!mine || r.n <= mine) { $('#updBar').hidden = true; return; }
+  try { if (sessionStorage.getItem('jjam-updlater') === String(r.n)) return; } catch (e) { }
+  upd = r;
+  $('#updMsg').textContent = `새 버전(1.0.${r.n})이 나왔어요`;
+  $('#updGo').disabled = false; $('#updGo').textContent = '설치';
+  $('#updBar').hidden = false;
+}
+let upd = null;
+window.jjamUpd = (st, v) => {
+  if (st === 'p') { $('#updMsg').textContent = `받는 중… ${v}%`; }
+  else if (st === 'ok') { $('#updMsg').textContent = '설치 화면에서 "업데이트"를 눌러 주세요'; $('#updGo').disabled = false; $('#updGo').textContent = '다시 설치'; }
+  else if (st === 'err') { $('#updMsg').textContent = '받지 못했어요: ' + v; $('#updGo').disabled = false; $('#updGo').textContent = '다시 시도'; }
+};
+$('#updGo').addEventListener('click', () => {
+  if (!upd) return;
+  if (!APP.installUpdate) { APP.openExternal(upd.url); toast('크롬에서 받은 파일을 열어 설치해 주세요. 다음부터는 앱 안에서 바로 설치돼요', '', null, 10000); return; }
+  const r = APP.installUpdate(upd.url);
+  if (r === 'perm') toast("'이 출처 허용'을 켜고 돌아와서 설치를 다시 눌러 주세요", '', null, 10000);
+  else if (r === 'start') { $('#updGo').disabled = true; $('#updMsg').textContent = '받는 중…'; }
+  else toast('설치 파일 주소가 이상해요');
+});
+$('#updLater').addEventListener('click', () => { $('#updBar').hidden = true; try { sessionStorage.setItem('jjam-updlater', String(upd?.n || '')); } catch (e) { } });
+if (APP) {
+  setTimeout(() => { checkUpdate(); syncPlay(); }, 2500);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => { Promise.resolve(loadingP).catch(() => { }).then(() => { syncPlay(); checkUpdate(); }); }, 600); });
 }
