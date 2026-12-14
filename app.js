@@ -84,6 +84,34 @@ function openPoe() {
   const url = `intent://open?v=guide#Intent;scheme=poe2note;package=${POE_PKG};S.browser_fallback_url=${encodeURIComponent(web)};end`;
   if (APP) APP.openExternal(url); else location.href = url;
 }
+/* ---------- 시리즈·영화: 볼 수 있는 OTT 앱의 작품 페이지로 바로 ----------
+   JustWatch(Edge Function ?src=ott)로 작품 페이지 주소를 찾아 it.ott=[{k,u}]에 저장, 카드에 '▶ 넷플릭스' 버튼 */
+const OTT_PKG = { netflix: 'com.netflix.mediaclient', disney: 'com.disney.disneyplus', coupang: 'com.coupang.mobile.play', tving: 'net.cj.cjhv.gs.tving', wavve: 'kr.co.captv.pooqV2', watcha: 'com.frograms.wplay' };
+const OTT_NAME = { netflix: '넷플릭스', disney: '디즈니+', coupang: '쿠팡플레이', tving: '티빙', wavve: '웨이브', watcha: '왓챠', apple: '애플TV+', prime: '프라임' };
+// 구독 중인 곳 먼저
+const ottBest = it => { const l = (it.ott || []).filter(x => x?.u && /^https:\/\//.test(x.u)); const sub = settings?.subs || ['netflix', 'disney', 'coupang']; return l.find(x => sub.includes(x.k)) || l[0] || null; };
+function openOtt(k, u) {
+  const pkg = OTT_PKG[k];
+  if (!isAndroid || !pkg) return window.open(u, '_blank', 'noopener');
+  const m = u.match(/^https:\/\/([^#]+)/); if (!m) return;
+  const url = `intent://${m[1]}#Intent;scheme=https;action=android.intent.action.VIEW;package=${pkg};S.browser_fallback_url=${encodeURIComponent(u)};end`;
+  if (APP) APP.openExternal(url); else location.href = url;
+}
+let ottOff = false;
+async function loadOtt() {
+  if (ottOff || !user) return;
+  const WEEK = 7 * 864e5;
+  const todo = [...items.values()].filter(i => i.type === 'tv' && i.status !== 'done' && (!i.ottAt || Date.now() - i.ottAt > WEEK))
+    .sort((a, b) => (a.status === 'doing' ? 0 : 1) - (b.status === 'doing' ? 0 : 1)).slice(0, 8);
+  for (const it of todo) {
+    let d;
+    try { d = await fnCallRaw(`ott&q=${encodeURIComponent(it.title)}&type=${it.sub === 'movie' || it.ref?.type === 'movie' ? 'movie' : 'tv'}&year=${encodeURIComponent(it.year || '')}`); }
+    catch (e) { console.warn('ott', e); if (/justwatch/.test(String(e))) { ottOff = true; toast('OTT 바로가기를 찾지 못했어요: ' + String(e.message || e).slice(0, 120), null, null, 10000); return; } continue; }
+    if (!d || !Array.isArray(d.links)) { ottOff = true; return; } // 함수가 옛 버전 (ott 없음)
+    const cur = items.get(it.id); if (!cur) continue;
+    await patch(it.id, { ott: d.links, ottAt: Date.now() });
+  }
+}
 /* ---------- render ---------- */
 const vis = it => kindOf(it) === 'mobile' ? 'mobile' : it.type; // 색·아이콘 구분용 (만화는 comic)
 function poster(it, extra = '') {
@@ -100,10 +128,12 @@ function poster(it, extra = '') {
 
     : it.type === 'comic' && it.file && hasNook() ? `<button class="plus" data-comic="${esc(it.id)}" aria-label="${esc(it.title)} 만화책 뷰어로 읽기">▶ 읽기</button>`
     : it.status === 'doing' && (it.type === 'tv' || it.type === 'comic') ? `<button class="plus" data-plus="${esc(it.id)}" aria-label="${esc(it.title)} 다음 ${it.sub === 'book' ? '권' : '화'} 봤음">+1${it.sub === 'book' ? '권' : '화'}</button>` : '';
+  const ob = it.type === 'tv' && ottBest(it), obtn = ob ? `<button class="plus ott" data-ott="${esc(ob.k)}" data-u="${esc(ob.u)}" aria-label="${esc(it.title)} ${esc(OTT_NAME[ob.k] || ob.k)}에서 보기">▶ ${esc(OTT_NAME[ob.k] || ob.k)}</button>` : '';
+  const btns = obtn ? `<div class="pbtns">${obtn}${pl}</div>` : pl;
   return `<div class="poster ${u ? 'img' : ''} ${extra}" role="button" tabindex="0" data-id="${esc(it.id)}" aria-label="${esc(it.title)}, ${SL[it.status]}. 탭하면 ${SL[NEXT[it.status]]}로" style="${bg}">
     <svg class="gl" aria-hidden="true"><use href="#g-${esc(vis(it))}"/></svg>
     <div class="tags"><span class="tag">${KIND[kindOf(it)]}</span>${it.vols > 1 ? `<span class="tag">${it.vols}권</span>` : ''}${due}${(it.genres || []).filter(g => g !== KIND[kindOf(it)]).slice(0, 2).map(g => `<span class="tag">${esc(g)}</span>`).join('')}</div>
-    <div style="${pl ? 'padding-right:64px' : ''}"><div class="ptitle">${esc(it.title)}</div>${poe && poeChar ? `<span class="pprog">${esc(poeLine())}</span>` : it.prog && it.status === 'doing' ? `<span class="pprog">▶ ${esc(it.prog)}</span>` : ''}${playLine(it)}${it.why ? `<div class="pwhy">${esc(it.why)}</div>` : ''}</div>${pl}
+    <div style="${obtn ? (pl ? 'padding-right:170px' : 'padding-right:110px') : pl ? 'padding-right:64px' : ''}"><div class="ptitle">${esc(it.title)}</div>${poe && poeChar ? `<span class="pprog">${esc(poeLine())}</span>` : it.prog && it.status === 'doing' ? `<span class="pprog">▶ ${esc(it.prog)}</span>` : ''}${playLine(it)}${it.why ? `<div class="pwhy">${esc(it.why)}</div>` : ''}</div>${btns}
   </div>`;
 }
 /* ---------- 매주 나오는 시리즈: TMDB 방영 정보로 '새 화 기다리는 중' 가려내기 ---------- */
@@ -267,7 +297,7 @@ function subscribe() {
       else if (p.new?.data) { const cur = items.get(p.new.id); if (!cur || (p.new.data.upd || 0) >= (cur.upd || 0)) items.set(p.new.id, { ...p.new.data, id: p.new.id }); }
       render(); saveCache();
     }).subscribe();
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadingP = loadAll(); loadAir(); Promise.resolve(loadingP).then(loadPoe, () => { }); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadingP = loadAll(); loadAir(); Promise.resolve(loadingP).then(() => { loadPoe(); loadOtt(); }, () => { }); } });
 }
 async function loadSettings() {
   const { data } = await sb.from('settings').select('*').eq('user_id', user.id).maybeSingle();
@@ -614,6 +644,7 @@ document.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - sx, e
 document.addEventListener('contextmenu', e => { const p = e.target.closest('.poster'); if (!p) return; e.preventDefault(); cancelLp(); if (Date.now() - lpAt > 800) openEdit(p.dataset.id); });
 document.addEventListener('click', e => {
   const pb = e.target.closest('[data-plus]'); if (pb) { e.stopPropagation(); return bump(pb.dataset.plus); }
+  const ob = e.target.closest('[data-ott]'); if (ob) { e.stopPropagation(); return openOtt(ob.dataset.ott, ob.dataset.u); }
   if (e.target.closest('[data-poe]')) { e.stopPropagation(); return openPoe(); }
   const cb = e.target.closest('[data-comic]'); if (cb) { e.stopPropagation(); const ci = items.get(cb.dataset.comic); if (ci && !APP.readComic(JSON.stringify(filesOf(ci)))) toast('파일을 찾지 못했어요 (옮기거나 지웠나요?)'); return; }
   const lb = e.target.closest('[data-launch]'); if (lb) { e.stopPropagation(); if (APP) APP.launch(lb.dataset.launch); else location.href = launchUrl(lb.dataset.launch); return; }
@@ -1994,7 +2025,7 @@ async function backfillGenres() {
 async function start() {
   $('#loginGate').hidden = true; $('#app').hidden = false;
   loadCache(); render(); status('불러오는 중…');
-  await Promise.all([loadAll(), loadSettings()]); subscribe(); loadAir(); loadPoe();
+  await Promise.all([loadAll(), loadSettings()]); subscribe(); loadAir(); loadPoe(); setTimeout(loadOtt, 3000);
   startOut(sb, user, toast);
   if (location.hash === '#import') { location.hash = ''; await takeShared(); }
   if (APP) { window.jjamTakeShared = () => { const t = APP.takeShared(); if (t) { route(); sharedIn(t); return true; } return false; }; if (!window.jjamTakeShared()) setTimeout(() => { syncInstalled(); setTimeout(() => syncComics().catch(() => { }).then(nookProgress), 1500); }, 1200); document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => Promise.resolve(loadingP).catch(() => { }).then(() => { syncInstalled(); syncComics().catch(() => { }).then(nookProgress); }), 0); }); /* 목록을 다시 받은 뒤에 맞춤 (동시에 하면 바꾼 게 덮어써짐) */ }

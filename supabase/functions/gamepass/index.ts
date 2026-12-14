@@ -6,6 +6,7 @@
 //   ?src=appsearch&q=   : 앱스토어 검색(아이콘·장르) — 모바일 게임 표지 찾기
 //   ?src=kino&ch=<채널>  : 키노라이츠 랭킹 상위 30 (kino=전체, boxoffice, netflix, tving, coupangplay, wavve, disneyplus, watcha)
 //   ?src=kinotitle&ids=1,2 : 키노라이츠 작품 페이지의 '보러가기'로 한국에서 볼 수 있는 곳 (작품당 12시간 캐시, 한 번에 40개)
+//   ?src=ott&q=<제목>&type=tv|movie&year= : JustWatch 한국에서 그 작품의 OTT 작품 페이지 주소 → { title, year, links:[{k, u}] } (하루 캐시)
 // 저장은 하지 않고, 따뜻한 인스턴스에서만 잠깐 메모리 캐시.
 
 const cors = {
@@ -206,6 +207,37 @@ async function kinoTitles(ids: string[]) {
   return out;
 }
 
+/* OTT 작품 페이지: JustWatch 공개 GraphQL (공식 API가 아니라 바뀌면 에러 내용을 그대로 돌려줌) */
+const JW_Q = `query S($f: TitleFilter!, $country: Country!, $language: Language!, $first: Int!, $of: OfferFilter!) {
+  popularTitles(country: $country, filter: $f, first: $first) { edges { node { objectType
+    content(country: $country, language: $language) { title originalReleaseYear }
+    offers(country: $country, platform: WEB, filter: $of) { monetizationType standardWebURL } } } } }`;
+const nrm = (s: string) => (s || '').toLowerCase().replace(/[\s·:\-()\[\]_.,'"!?~]/g, '');
+const ott = (q: string, type: string, year: string) => cached(`ott1:${type}:${year}:${q}`, 24 * 3600e3, async () => {
+  const r = await fetch('https://apis.justwatch.com/graphql', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'User-Agent': 'Mozilla/5.0 (personal watchlist; jjam)', 'Accept-Language': 'ko-KR' },
+    body: JSON.stringify({ query: JW_Q, variables: { f: { searchQuery: q }, country: 'KR', language: 'ko', first: 6, of: { bestOnly: true } } }),
+  });
+  const j = await r.json().catch(() => null);
+  if (!r.ok || !j?.data) throw new Error('justwatch ' + r.status + ' ' + JSON.stringify(j?.errors || j).slice(0, 300));
+  type Node = { objectType: string; content: { title: string; originalReleaseYear: number }; offers: { monetizationType: string; standardWebURL: string }[] };
+  const want = type === 'movie' ? 'MOVIE' : type === 'tv' ? 'SHOW' : '';
+  const nodes: Node[] = (j.data.popularTitles?.edges || []).map((e: { node: Node }) => e.node).filter((n: Node) => !want || n.objectType === want);
+  // 제목이 같은 것 > 연도가 가까운 것 > 인기 순
+  const score = (n: Node, i: number) => (nrm(n.content?.title) === nrm(q) ? 4 : nrm(n.content?.title).includes(nrm(q)) || nrm(q).includes(nrm(n.content?.title)) ? 2 : 0)
+    + (year && Math.abs((n.content?.originalReleaseYear || 0) - +year) <= 1 ? 2 : 0) - i * 0.1;
+  const best = nodes.map((n, i) => [n, score(n, i)] as const).sort((a, b) => b[1] - a[1])[0];
+  if (!best || best[1] < 1.5) return { title: '', year: 0, links: [] };
+  const n = best[0], links: { k: string; u: string }[] = [];
+  for (const o of n.offers || []) {
+    if (!/FLATRATE|FREE|ADS/.test(o.monetizationType || '')) continue; // 대여·구매는 빼고
+    const hit = KT_HOST.find(([re]) => re.test(o.standardWebURL || ''));
+    if (hit && hit[1] !== 'theater' && !links.some(l => l.k === hit[1])) links.push({ k: hit[1], u: o.standardWebURL });
+  }
+  return { title: n.content?.title || '', year: n.content?.originalReleaseYear || 0, links };
+});
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   const u = new URL(req.url), src = u.searchParams.get('src') || 'gamepass';
@@ -215,6 +247,7 @@ Deno.serve(async (req) => {
     if (src === 'play') return json(await play((u.searchParams.get('pkgs') || '').split(',')), 200, 86400);
     if (src === 'appsearch') return json(await appSearch(u.searchParams.get('q') || ''), 200, 86400);
     if (src === 'kino') return json(await kino(u.searchParams.get('ch') || 'kino'));
+    if (src === 'ott') return json(await ott((u.searchParams.get('q') || '').slice(0, 100), u.searchParams.get('type') || '', u.searchParams.get('year') || ''), 200, 86400);
     if (src === 'kinotitle') return json(await kinoTitles((u.searchParams.get('ids') || '').split(',')), 200, 43200);
     return json(await gamepass());
   } catch (e) {
