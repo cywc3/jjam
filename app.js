@@ -61,6 +61,29 @@ const daysTo = s => { if (!s) return null; const [y, m, d] = s.split('-').map(Nu
 const hash = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); };
 const newId = () => 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
+/* ---------- POE2: 빌드 노트 앱(poe2-build-note)의 내 캐릭터를 카드에 ----------
+   같은 사이트(cywc3.github.io)에 있는 char.json을 읽어 지금 시즌·캐릭터를 보여 주고, ▶ 빌드로 빌드 노트 앱을 엶 */
+const POE_BASE = 'https://cywc3.github.io/poe2-build-note/', POE_PKG = 'io.github.cywc3.poe2note';
+const isPoe2 = it => it.type === 'game' && /path\s*of\s*exile\s*2|패스\s*오브\s*엑자일\s*2|poe\s*2/i.test(it.title || '');
+const POE_LEAGUE = { 'Conquerors of Wraeclast': '레이클라스트의 정복자들' };
+const POE_CLS = { 'Abyssal Lich': '심연의 리치', 'Acolyte of Chayula': '애컬라이트 오브 차율라', Amazon: '아마존', Assassin: '어쌔신', 'Blood Mage': '블러드 메이지', Chronomancer: '크로노맨서', Deadeye: '데드아이', 'Disciple of Varashta': '디사이플 오브 바라시타', 'Gemling Legionnaire': '젬링 리저네어', Infernalist: '인퍼널리스트', Infiltrator: '인필트레이터', Invoker: '인보커', Knight: '나이트', Lich: '리치', 'Martial Artist': '마셜 아티스트', 'Master at Arms': '마스터 앳 암즈', Oracle: '오라클', Pathfinder: '패스파인더', Ritualist: '리추얼리스트', Shaman: '샤먼', 'Smith of Kitava': '스미스 오브 키타바', 'Spirit Walker': '스피릿 워커', Stormweaver: '스톰위버', Tactician: '택티션', Titan: '타이탄', Warbringer: '워브링어', Witchhunter: '위치헌터', Druid: '드루이드', Duelist: '듀얼리스트', Huntress: '헌트리스', Mercenary: '머서너리', Monk: '몽크', Ranger: '레인저', Sorceress: '소서리스', Warrior: '워리어', Witch: '위치', Shadow: '쉐도우' };
+let poeChar = null;
+async function loadPoe() {
+  if (![...items.values()].some(isPoe2)) return;
+  try {
+    const c = await (await fetch(POE_BASE + 'char.json', { cache: 'no-cache' })).json();
+    if (!c?.name) return;
+    const next = { league: POE_LEAGUE[c.league] || c.league || '', name: c.name, level: c.level, cls: POE_CLS[c.cls] || c.cls || '' };
+    if (JSON.stringify(next) !== JSON.stringify(poeChar)) { poeChar = next; render(); }
+  } catch (e) { }
+}
+const poeLine = () => poeChar ? `${poeChar.league ? poeChar.league + ' · ' : ''}${poeChar.name} Lv${poeChar.level} ${poeChar.cls}`.trim() : '';
+function openPoe() {
+  const web = POE_BASE + '#guide';
+  if (!isAndroid) return window.open(web, '_blank', 'noopener');
+  const url = `intent://open?v=guide#Intent;scheme=poe2note;package=${POE_PKG};S.browser_fallback_url=${encodeURIComponent(web)};end`;
+  if (APP) APP.openExternal(url); else location.href = url;
+}
 /* ---------- render ---------- */
 const vis = it => kindOf(it) === 'mobile' ? 'mobile' : it.type; // 색·아이콘 구분용 (만화는 comic)
 function poster(it, extra = '') {
@@ -71,14 +94,16 @@ function poster(it, extra = '') {
   if (as) due = as.kind === 'new' ? `<span class="tag new">${as.byDay ? '새 화 나왔어요' : `새 화 ${as.n}개`}</span>` : as.kind === 'newSeason' ? `<span class="tag new">시즌 ${as.s} 시작</span>` : as.kind === 'seasonDone' ? `<span class="tag">${as.ended ? '종영' : '시즌 끝'} · 다 봤어요?</span>` : `<span class="tag">${nextLabel(as.next)}</span>`;
   else if (it.status === 'paused') due = '<span class="tag">하다 말았음</span>';
   else if (dd !== null && it.status !== 'done') due = dd < 0 ? '<span class="tag due">기한 지남</span>' : dd <= 30 ? `<span class="tag due">${dd === 0 ? '오늘까지' : 'D-' + dd}</span>` : '';
-  const pl = it.pkg && /^[\w.]+$/.test(it.pkg) && isAndroid ? `<button class="plus" data-launch="${esc(it.pkg)}" aria-label="${esc(it.title)} 실행">▶ 실행</button>`
+  const poe = isPoe2(it);
+  const pl = poe ? `<button class="plus" data-poe="1" aria-label="POE2 빌드 노트 열기">▶ 빌드</button>`
+    : it.pkg && /^[\w.]+$/.test(it.pkg) && isAndroid ? `<button class="plus" data-launch="${esc(it.pkg)}" aria-label="${esc(it.title)} 실행">▶ 실행</button>`
 
     : it.type === 'comic' && it.file && hasNook() ? `<button class="plus" data-comic="${esc(it.id)}" aria-label="${esc(it.title)} 만화책 뷰어로 읽기">▶ 읽기</button>`
     : it.status === 'doing' && (it.type === 'tv' || it.type === 'comic') ? `<button class="plus" data-plus="${esc(it.id)}" aria-label="${esc(it.title)} 다음 ${it.sub === 'book' ? '권' : '화'} 봤음">+1${it.sub === 'book' ? '권' : '화'}</button>` : '';
   return `<div class="poster ${u ? 'img' : ''} ${extra}" role="button" tabindex="0" data-id="${esc(it.id)}" aria-label="${esc(it.title)}, ${SL[it.status]}. 탭하면 ${SL[NEXT[it.status]]}로" style="${bg}">
     <svg class="gl" aria-hidden="true"><use href="#g-${esc(vis(it))}"/></svg>
     <div class="tags"><span class="tag">${KIND[kindOf(it)]}</span>${it.vols > 1 ? `<span class="tag">${it.vols}권</span>` : ''}${due}${(it.genres || []).filter(g => g !== KIND[kindOf(it)]).slice(0, 2).map(g => `<span class="tag">${esc(g)}</span>`).join('')}</div>
-    <div style="${pl ? 'padding-right:64px' : ''}"><div class="ptitle">${esc(it.title)}</div>${it.prog && it.status === 'doing' ? `<span class="pprog">▶ ${esc(it.prog)}</span>` : ''}${playLine(it)}${it.why ? `<div class="pwhy">${esc(it.why)}</div>` : ''}</div>${pl}
+    <div style="${pl ? 'padding-right:64px' : ''}"><div class="ptitle">${esc(it.title)}</div>${poe && poeChar ? `<span class="pprog">${esc(poeLine())}</span>` : it.prog && it.status === 'doing' ? `<span class="pprog">▶ ${esc(it.prog)}</span>` : ''}${playLine(it)}${it.why ? `<div class="pwhy">${esc(it.why)}</div>` : ''}</div>${pl}
   </div>`;
 }
 /* ---------- 매주 나오는 시리즈: TMDB 방영 정보로 '새 화 기다리는 중' 가려내기 ---------- */
@@ -242,7 +267,7 @@ function subscribe() {
       else if (p.new?.data) { const cur = items.get(p.new.id); if (!cur || (p.new.data.upd || 0) >= (cur.upd || 0)) items.set(p.new.id, { ...p.new.data, id: p.new.id }); }
       render(); saveCache();
     }).subscribe();
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadingP = loadAll(); loadAir(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadingP = loadAll(); loadAir(); Promise.resolve(loadingP).then(loadPoe, () => { }); } });
 }
 async function loadSettings() {
   const { data } = await sb.from('settings').select('*').eq('user_id', user.id).maybeSingle();
@@ -589,6 +614,7 @@ document.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - sx, e
 document.addEventListener('contextmenu', e => { const p = e.target.closest('.poster'); if (!p) return; e.preventDefault(); cancelLp(); if (Date.now() - lpAt > 800) openEdit(p.dataset.id); });
 document.addEventListener('click', e => {
   const pb = e.target.closest('[data-plus]'); if (pb) { e.stopPropagation(); return bump(pb.dataset.plus); }
+  if (e.target.closest('[data-poe]')) { e.stopPropagation(); return openPoe(); }
   const cb = e.target.closest('[data-comic]'); if (cb) { e.stopPropagation(); const ci = items.get(cb.dataset.comic); if (ci && !APP.readComic(JSON.stringify(filesOf(ci)))) toast('파일을 찾지 못했어요 (옮기거나 지웠나요?)'); return; }
   const lb = e.target.closest('[data-launch]'); if (lb) { e.stopPropagation(); if (APP) APP.launch(lb.dataset.launch); else location.href = launchUrl(lb.dataset.launch); return; }
   const ed = e.target.closest('[data-edit]'); if (ed) return openEdit(ed.dataset.edit);
@@ -1968,7 +1994,7 @@ async function backfillGenres() {
 async function start() {
   $('#loginGate').hidden = true; $('#app').hidden = false;
   loadCache(); render(); status('불러오는 중…');
-  await Promise.all([loadAll(), loadSettings()]); subscribe(); loadAir();
+  await Promise.all([loadAll(), loadSettings()]); subscribe(); loadAir(); loadPoe();
   startOut(sb, user, toast);
   if (location.hash === '#import') { location.hash = ''; await takeShared(); }
   if (APP) { window.jjamTakeShared = () => { const t = APP.takeShared(); if (t) { route(); sharedIn(t); return true; } return false; }; if (!window.jjamTakeShared()) setTimeout(() => { syncInstalled(); setTimeout(() => syncComics().catch(() => { }).then(nookProgress), 1500); }, 1200); document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => Promise.resolve(loadingP).catch(() => { }).then(() => { syncInstalled(); syncComics().catch(() => { }).then(nookProgress); }), 0); }); /* 목록을 다시 받은 뒤에 맞춤 (동시에 하면 바꾼 게 덮어써짐) */ }
