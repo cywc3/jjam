@@ -98,19 +98,27 @@ function openOtt(k, u) {
   if (APP) APP.openExternal(url); else location.href = url;
 }
 let ottOff = false;
-async function loadOtt() {
+async function findOtt() {
   if (ottOff || !user) return;
   const WEEK = 7 * 864e5;
   const todo = [...items.values()].filter(i => i.type === 'tv' && i.status !== 'done' && (!i.ottAt || Date.now() - i.ottAt > WEEK))
     .sort((a, b) => (a.status === 'doing' ? 0 : 1) - (b.status === 'doing' ? 0 : 1)).slice(0, 8);
+  let found = 0, tried = 0;
   for (const it of todo) {
     let d;
-    try { d = await fnCallRaw(`ott&q=${encodeURIComponent(it.title)}&type=${it.sub === 'movie' || it.ref?.type === 'movie' ? 'movie' : 'tv'}&year=${encodeURIComponent(it.year || '')}`); }
-    catch (e) { console.warn('ott', e); if (/justwatch/.test(String(e))) { ottOff = true; toast('OTT 바로가기를 찾지 못했어요: ' + String(e.message || e).slice(0, 120), null, null, 10000); return; } continue; }
-    if (!d || !Array.isArray(d.links)) { ottOff = true; return; } // 함수가 옛 버전 (ott 없음)
+    try {
+      const { data, error } = await sb.functions.invoke(`${GAMEPASS_FN || 'gamepass'}?src=ott&q=${encodeURIComponent(it.title)}&type=${it.sub === 'movie' || it.ref?.type === 'movie' ? 'movie' : 'tv'}&year=${encodeURIComponent(it.year || '')}`, { method: 'GET' });
+      // 함수가 오류(5xx)를 내면 data가 비어서 와요 → 응답 본문에서 오류 내용을 꺼냄
+      let body = data; if (error && error.context?.json) { try { body = await error.context.json(); } catch (e) { } }
+      if (error || !body || body.error) throw new Error((body && body.error) || (error && error.message) || '응답 없음');
+      d = body;
+    } catch (e) { ottOff = true; toast('OTT 바로가기를 찾지 못했어요: ' + String(e.message || e).slice(0, 160), null, null, 12000); return; }
+    if (!d || !Array.isArray(d.links)) { ottOff = true; toast('OTT 바로가기: Supabase 함수가 아직 예전 버전이에요 (hyper-endpoint 다시 배포 필요)', null, null, 10000); return; }
+    tried++; if (d.links.length) found++;
     const cur = items.get(it.id); if (!cur) continue;
     await patch(it.id, { ott: d.links, ottAt: Date.now() });
   }
+  if (tried) console.info(`OTT 바로가기: ${tried}개 확인, ${found}개 찾음`);
 }
 /* ---------- render ---------- */
 const vis = it => kindOf(it) === 'mobile' ? 'mobile' : it.type; // 색·아이콘 구분용 (만화는 comic)
@@ -297,7 +305,7 @@ function subscribe() {
       else if (p.new?.data) { const cur = items.get(p.new.id); if (!cur || (p.new.data.upd || 0) >= (cur.upd || 0)) items.set(p.new.id, { ...p.new.data, id: p.new.id }); }
       render(); saveCache();
     }).subscribe();
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadingP = loadAll(); loadAir(); Promise.resolve(loadingP).then(() => { loadPoe(); loadOtt(); }, () => { }); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadingP = loadAll(); loadAir(); Promise.resolve(loadingP).then(() => { loadPoe(); findOtt(); }, () => { }); } });
 }
 async function loadSettings() {
   const { data } = await sb.from('settings').select('*').eq('user_id', user.id).maybeSingle();
@@ -2025,7 +2033,7 @@ async function backfillGenres() {
 async function start() {
   $('#loginGate').hidden = true; $('#app').hidden = false;
   loadCache(); render(); status('불러오는 중…');
-  await Promise.all([loadAll(), loadSettings()]); subscribe(); loadAir(); loadPoe(); setTimeout(loadOtt, 3000);
+  await Promise.all([loadAll(), loadSettings()]); subscribe(); loadAir(); loadPoe(); setTimeout(findOtt, 3000);
   startOut(sb, user, toast);
   if (location.hash === '#import') { location.hash = ''; await takeShared(); }
   if (APP) { window.jjamTakeShared = () => { const t = APP.takeShared(); if (t) { route(); sharedIn(t); return true; } return false; }; if (!window.jjamTakeShared()) setTimeout(() => { syncInstalled(); setTimeout(() => syncComics().catch(() => { }).then(nookProgress), 1500); }, 1200); document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => Promise.resolve(loadingP).catch(() => { }).then(() => { syncInstalled(); syncComics().catch(() => { }).then(nookProgress); }), 0); }); /* 목록을 다시 받은 뒤에 맞춤 (동시에 하면 바꾼 게 덮어써짐) */ }
