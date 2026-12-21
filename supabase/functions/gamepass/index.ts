@@ -40,8 +40,33 @@ const gamepass = () => cached('gp', 6 * 3600e3, async () => {
   return { pc, console: con };
 });
 
-/* 넷플릭스 한국 Top 10 — 공식 TSV를 줄 단위로 흘려 읽으며 한국 행만 남김 */
-const netflix = () => cached('nf', 12 * 3600e3, async () => {
+/* 넷플릭스 한국 Top 10 — 공식 Top 10 사이트의 한국 영화·TV 페이지(각 1MB 이하)에서 이번 주 순위를 읽음.
+   페이지 구조가 바뀌어 못 읽으면 예전처럼 전체 TSV(수십 MB, 30초 넘게 걸림)로 받음 */
+async function nfPage(path: string) {
+  const r = await fetch('https://www.netflix.com/tudum/top10/' + path, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', 'Accept-Language': 'en-US' } });
+  if (!r.ok) throw new Error('netflix ' + r.status);
+  const h = (await r.text()).replace(/\\\\"/g, '"').replace(/\\"/g, '"');
+  const out: { category: string; rank: number; title: string; season: string; weeks: number; week: string }[] = [], seen = new Set<number>();
+  for (const p of h.split('"__typename":"PulseTop10ItemEntity"').slice(1)) {
+    const c = p.match(/"weekEndDate":"(\d{4}-\d{2}-\d{2})","category":"([A-Z_]+)","weeklyRank":(\d+)/), t = p.match(/"title":"((?:[^"\\]|\\.){1,160})"/);
+    if (!c || !t || seen.has(+c[3])) continue;
+    seen.add(+c[3]);
+    const full = t[1].replace(/\\u([0-9a-f]{4})/gi, (_, x) => String.fromCharCode(parseInt(x, 16))).replace(/\\(.)/g, '$1');
+    const tv = !/MOVIE|FILM/.test(c[2]);
+    const sm = tv ? full.match(/^(.*?):\s*((?:Season|Limited Series|Part|Volume|Collection|Book|Chapter|시즌)(?![a-z]).*|\S*\s*\d+\s*-\s*\d+)$/i) : null;
+    out.push({ category: tv ? 'TV (Non-English)' : 'Films (Non-English)', rank: +c[3], title: sm ? sm[1].trim() : full, season: tv ? full : '', weeks: +((p.match(/"cumulativeWeeksInTop10":(\d+)/) || [])[1] || 0), week: c[1] });
+  }
+  return out;
+}
+const netflix = () => cached('nf2', 3 * 3600e3, async () => {
+  try {
+    const [mv, tv] = await Promise.all([nfPage('south-korea'), nfPage('south-korea/tv')]);
+    const items = [...tv, ...mv];
+    if (tv.length >= 5 && mv.length >= 5) return { week: items.reduce((a, x) => x.week > a ? x.week : a, ''), src: 'page', items: items.map(({ week: _, ...x }) => x).sort((a, b) => a.category.localeCompare(b.category) || a.rank - b.rank) };
+  } catch (_) { /* 아래 TSV로 */ }
+  return await netflixTsv();
+});
+const netflixTsv = () => cached('nf', 12 * 3600e3, async () => {
   const r = await fetch('https://www.netflix.com/tudum/top10/data/all-weeks-countries.tsv');
   if (!r.ok || !r.body) throw new Error('netflix ' + r.status);
   const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -76,7 +101,7 @@ const netflix = () => cached('nf', 12 * 3600e3, async () => {
 
 /* 키노라이츠 랭킹 — 공개 랭킹 페이지(robots.txt 허용 경로)의 HTML에 담긴 상위 순위만 읽음. 하루 수 회 이하. */
 const KINO_CH = new Set(['kino', 'boxoffice', 'netflix', 'tving', 'coupangplay', 'wavve', 'disneyplus', 'watcha']);
-const kino = (ch: string) => cached('kino2:' + ch, 6 * 3600e3, async () => {
+const kino = (ch: string) => cached('kino2:' + ch, 3600e3, async () => {
   if (!KINO_CH.has(ch)) throw new Error('unknown channel');
   const r = await fetch(`https://kinolights.com/ranking/${ch}`, { headers: { 'User-Agent': 'Mozilla/5.0 (personal watchlist; jjam)', 'Accept-Language': 'ko-KR' } });
   if (!r.ok) throw new Error('kinolights ' + r.status);
@@ -205,7 +230,7 @@ const kinoTitle = (id: string) => cached('kt3:' + id, 12 * 3600e3, async () => {
 });
 async function kinoTitles(ids: string[]) {
   const list = [...new Set(ids.filter(x => /^\d+$/.test(x)))].slice(0, 40), out: Record<string, unknown> = {};
-  for (let i = 0; i < list.length; i += 6) await Promise.all(list.slice(i, i + 6).map(async id => { try { out[id] = await kinoTitle(id); } catch { /* 건너뜀 */ } }));
+  for (let i = 0; i < list.length; i += 20) await Promise.all(list.slice(i, i + 20).map(async id => { try { out[id] = await kinoTitle(id); } catch { /* 건너뜀 */ } }));
   return out;
 }
 
@@ -381,7 +406,7 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   const u = new URL(req.url), src = u.searchParams.get('src') || 'gamepass';
   try {
-    if (src === 'netflix') return json(await netflix(), 200, 43200);
+    if (src === 'netflix') return json(await netflix(), 200, 3600);
     if (src === 'steam') return json(await steam());
     if (src === 'comics' && u.searchParams.get('mode') === 'classic') return json(await comicClassics(), 200, 43200);
     if (src === 'comics') return json(await comics(u.searchParams.get('site') || '', u.searchParams.get('mode') || ''), 200, 10800);

@@ -1433,22 +1433,41 @@ let dSec = (() => { try { return localStorage.getItem('jjam-dsec') || 'nf'; } ca
 const secP = {}; // 섹션별 불러오기 (한 번만, 6시간 유지)
 const SEC_LS = 'jjam-sec3:';
 try { Object.keys(localStorage).filter(k => /^jjam-sec2?:/.test(k)).forEach(k => localStorage.removeItem(k)); } catch (e) { }
-function loadSec(k) {
+const SEC_FRESH = 30 * 6e4, SEC_KEEP = 24 * 36e5; // 30분 지나면 뒤에서 새로 받음, 하루 넘은 건 버림
+const secAt = {}; // 섹션별 받은 시각
+const agoMin = t => { const m = Math.round((Date.now() - t) / 6e4); return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.floor(m / 60)}시간 전` : `${Math.floor(m / 1440)}일 전`; };
+function loadSec(k, force) {
   if (k.startsWith('apk:')) return loadApk();
-  if (secP[k] && Date.now() - secP[k].t < 6 * 36e5) return secP[k].p;
-  // 6시간 안에 받아 둔 목록이 브라우저에 있으면 바로 보여 줌
-  if (!secP[k]) try {
-    const c = JSON.parse(localStorage.getItem(SEC_LS + k) || 'null');
-    if (c && Date.now() - c.t < 6 * 36e5 && c.v?.length) { dData.L[k] = c.v; dData.errs[k] = ''; for (const it of c.v) if (it.src === 'kino' || it.kinoId) kinoAvail.set(norm(it.title), it.where); secP[k] = { t: c.t, p: Promise.resolve(c.v) }; if (k === dSec) setTimeout(renderDiscover, 0); return secP[k].p; }
-  } catch (e) { }
+  if (!force && secP[k] && (secP[k].live || Date.now() - secP[k].t < SEC_FRESH)) return secP[k].p;
+  // 받아 둔 목록이 있으면 먼저 바로 보여 주고, 30분이 지났으면 뒤에서 새로 받아 바꿔 끼움
+  let stale = null;
+  if (!force) {
+    if (dData.L[k]?.length && secAt[k]) stale = { t: secAt[k], v: dData.L[k] };
+    else try { const c = JSON.parse(localStorage.getItem(SEC_LS + k) || 'null'); if (c && Date.now() - c.t < SEC_KEEP && c.v?.length) stale = c; } catch (e) { }
+  }
+  if (stale) {
+    dData.L[k] = stale.v; dData.errs[k] = ''; secAt[k] = stale.t;
+    for (const it of stale.v) if (it.src === 'kino' || it.kinoId) kinoAvail.set(norm(it.title), it.where);
+    if (Date.now() - stale.t < SEC_FRESH) { secP[k] = { t: stale.t, p: Promise.resolve(stale.v) }; if (k === dSec) setTimeout(renderDiscover, 0); return secP[k].p; }
+    if (k === dSec) setTimeout(renderDiscover, 0);
+  }
   dData.pending.add(k);
   const om = k.match(/^ott:(\w+):(new|all)$/), km = k.match(/^kino:(\w+):(\w*)$/);
   const fn = LOADERS[k] || (om ? () => loadOtt(om[1], om[2]) : km ? () => loadKino(km[1], km[2] || null) : null);
   if (!fn) return Promise.reject(new Error('unknown'));
-  const p = fn().then(v => { if (!dData) return v; dData.L[k] = v; dData.errs[k] = ''; if (!v.some(i => i.matchErr)) try { localStorage.setItem(SEC_LS + k, JSON.stringify({ t: Date.now(), v })); } catch (e) { } return v; })
-    .catch(e => { delete secP[k]; if (dData) { dData.L[k] = []; dData.errs[k] = e.message; } throw e; })
+  if (force || stale) for (const m in fnMemo) if (/^(kino|netflix|comics|steam)/.test(m)) delete fnMemo[m];
+  const p = fn().then(v => {
+    if (secP[k]) secP[k].live = false;
+    if (!dData) return v;
+    if (stale && !v.length) return stale.v; // 새로 받은 게 비었으면 있던 것 유지
+    dData.L[k] = v; dData.errs[k] = ''; secAt[k] = Date.now();
+    if (!v.some(i => i.matchErr)) try { localStorage.setItem(SEC_LS + k, JSON.stringify({ t: Date.now(), v })); } catch (e) { }
+    return v;
+  })
+    .catch(e => { delete secP[k]; if (dData && !stale) { dData.L[k] = []; dData.errs[k] = e.message; } if (stale) return stale.v; throw e; })
     .finally(() => { if (!dData) return; dData.pending.delete(k); markGP(); if (k === dSec || k === 'gp') renderDiscover(); });
-  secP[k] = { t: Date.now(), p }; return p;
+  secP[k] = { t: Date.now(), p: stale ? Promise.resolve(stale.v) : p, live: true };
+  return stale ? Promise.resolve(stale.v) : p;
 }
 function renderTabs() {
   const cur = groupOf(dSec);
@@ -1475,7 +1494,8 @@ function renderDiscover() {
     : (sec.k === 'taste' || sec.k === 'tasteG') && !(dData.L[sec.k] || []).length ? '목록에 작품을 담고 "하는 중"이나 "다 했음"으로 바꾸면 비슷한 걸 찾아드려요.'
     : dOnlyMine ? '내 구독에서 볼 수 있는 작품이 없어요.' : dKind !== 'all' ? `이 순위에는 ${dKind === 'movie' ? '영화' : '시리즈'}가 없어요.` : '보여줄 작품이 없어요.';
   const busy = dData.pending.has(sec.k) || !!cmProg[sec.k];
-  $('#dLists').innerHTML = `<section class="dsec"><h2>${sec.t}<small>${sub}</small><button type="button" class="drefresh" data-drefresh="${esc(sec.k)}" ${busy ? 'disabled' : ''} title="새로 불러오기" aria-label="새로 불러오기">↻</button></h2>${list.length ? `<div class="dgrid ${list.every(i => i.type === 'game') ? 'games' : ''}${list.every(i => i.type === 'comic') ? ' comics' : ''}">${list.map((it, i) => dcard(it, i + 1)).join('')}</div>` : `<p class="dmsg">${empty}</p>`}</section>`;
+  const when = busy && list.length ? ' · 새로 받는 중…' : secAt[sec.k] ? ` · ${agoMin(secAt[sec.k])} 받음` : '';
+  $('#dLists').innerHTML = `<section class="dsec"><h2>${sec.t}<small>${sub}${when}</small><button type="button" class="drefresh" data-drefresh="${esc(sec.k)}" ${busy ? 'disabled' : ''} title="새로 불러오기" aria-label="새로 불러오기">↻</button></h2>${list.length ? `<div class="dgrid ${list.every(i => i.type === 'game') ? 'games' : ''}${list.every(i => i.type === 'comic') ? ' comics' : ''}">${list.map((it, i) => dcard(it, i + 1)).join('')}</div>` : `<p class="dmsg">${empty}</p>`}</section>`;
 }
 function openDiscover() {
   if (!dData) dData = { L: {}, errs: {}, pending: new Set() };
@@ -1630,7 +1650,7 @@ function refreshSec(k) {
   delete secP[k]; try { localStorage.removeItem(SEC_LS + k); } catch (e) { }
   for (const m in fnMemo) delete fnMemo[m];
   if (dData) { delete dData.L[k]; delete dData.errs[k]; }
-  renderDiscover(); loadSec(k).catch(() => { });
+  renderDiscover(); loadSec(k, true).catch(() => { });
 }
 $('#dLists').addEventListener('click', e => {
   const rf = e.target.closest('[data-drefresh]'); if (rf) return refreshSec(rf.dataset.drefresh);
