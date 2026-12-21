@@ -1075,13 +1075,23 @@ const LOADERS = {
   },
   'comic:ondisk'() { return comicSite('ondisk'); },
   async 'comic:ondiskBest'() {
-    const d = await fnCall('comics&mode=classic');
-    return (d.list || []).map((x, n) => {
+    const d = await fnCall('comics&mode=classic'), k = 'comic:ondiskBest';
+    const list = (d.list || []).map((x, n) => {
       const g = [...new Set((x.al.genres || []).map(v => AL_G[v]).filter(Boolean))].slice(0, 3);
       return { src: 'cm', type: 'comic', id: 'al' + x.al.id, alId: x.al.id, title: x.title, year: '', img: safeUrl(x.al.img) || '', big: safeUrl(x.al.img) || '', genres: g, vols: x.vols, end: true, where: [], poster: true, rank: String(n + 1),
         overview: [`평점 ${x.al.score}`, x.vols, '완결', g.join('·'), `온디스크 ${x.hits}개`].filter(Boolean).join(' · ') };
     });
+    // 표지는 카카오 책 검색의 국내판을 먼저, 없으면 AniList(일본판) 그대로
+    if (settings.kakao && list.length) {
+      let i = 0, done = 0, last = 0, stop = false;
+      const show = () => { if (!dData || Date.now() - last < 700) return; last = Date.now(); cmProg[k] = `국내판 표지 찾는 중 ${done}/${list.length}`; dData.L[k] = list; dData.errs[k] = ''; if (dSec === k && !$('#discover').hidden) renderDiscover(); };
+      const work = async () => { while (i < list.length && !stop) { const it = list[i++]; try { const b = await kakaoBook([it.title]); if (b) { it.kb = b; it.img = it.big = b.big || b.img; if (b.pub) it.overview = it.overview.replace(' · 완결', ` · 완결 · ${b.pub}`); } } catch (e) { stop = true; } done++; show(); } };
+      await Promise.all([work(), work(), work(), work()]);
+      kbSave(); cmProg[k] = '';
+    }
+    return list;
   },
+
   'comic:bigfile'() { return comicSite('bigfile'); },
   async games() { return ((await rawg(`/games?dates=${ymdOff(6)},${ymdOff(0)}&ordering=-added&page_size=20`)).results || []).filter(x => x.background_image).map(rawgItem); },
   async steamTop() { return (await fnCall('steam')).mostPlayed.slice(0, 20).map(steamItem); },
