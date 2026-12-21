@@ -246,7 +246,7 @@ const CM_UA = { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.3
 function cmUnesc(s: string) { return s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)); }
 function cmClean(raw: string) {
   let t = cmUnesc(raw).replace(/\s+/g, ' ').trim();
-  const lead = /^\s*(?:\[[^\]]{0,24}\]|\((?:\d{1,2}[./]\d{1,2}|[^)]{0,6})\)|-?완결-?\s*[◆◇▶▷■●★☆♥]*|미완\s*[◆▶]*|[◆◇▶▷■●★☆♥@/]+)\s*/;
+  const lead = /^\s*(?:완\s+(?=\S)|\[[^\]]{0,24}\]|\((?:\d{1,2}[./]\d{1,2}|[^)]{0,6})\)|-?완결-?\s*[◆◇▶▷■●★☆♥]*|미완\s*[◆▶]*|[◆◇▶▷■●★☆♥@/]+)\s*/;
   for (let i = 0; i < 8 && lead.test(t); i++) t = t.replace(lead, '');
   // "공포호러. 제목" 처럼 장르 소개가 앞에 붙은 것만 뗌 ("소녀를 사다. 바이 스프링" 같은 제목은 그대로)
   const pre = t.match(/^([^.!?\d]{1,14})\.\s+/);
@@ -266,7 +266,7 @@ function cmMeta(raw: string) {
 // 단행본만: "1~72화" 같은 웹 연재·단편·몇 쪽짜리는 빼고, 권·소장·E북이 붙었거나 60권 이하로 묶인 것
 function cmBook(raw: string) {
   const r = cmUnesc(raw);
-  if (/\d\s*화|단편|\d+\s*p\b|\[\d+\s*p\]|웹판|직번|AI번/i.test(r)) return false;
+  if (/\d\s*화|단편|\d+\s*p\b|\[\d+\s*p\]|웹판|직번|AI번|\d\s*EP\b/i.test(r)) return false;
   if (/\d\s*권|소장|E북|e북|단행본|애장판|완전판|신장판/.test(r)) return true;
   const m = r.match(/\d+\s*[-~]\s*0*(\d+)/); return !!m && +m[1] <= 60;
 }
@@ -274,11 +274,17 @@ function cmBook(raw: string) {
 function cmCands(t: string) {
   const c = [t]; const d = t.lastIndexOf('. '); if (d > 0) { c.push(t.slice(d + 2)); c.push(t.slice(0, d)); }
   const w = t.indexOf('~'); if (w > 3) c.push(t.slice(0, w)); const sp = t.split(' - ')[0]; if (sp !== t) c.push(sp);
+  // "성장드라마 바쿠만"처럼 장르 말이 앞에 붙은 것은 떼고도 찾아봄
+  const g = t.match(/^(\S+)\s+(.{2,})$/); if (g && /드라마|코미디|코메디|액션|호러|공포|스릴러|미스터리|판타지|러브|청춘|성장|스포츠|SF|개그|일상/i.test(g[1])) c.splice(1, 0, g[2]);
   return [...new Set(c.map(x => x.trim()).filter(x => cmKey(x).length >= 2))].slice(0, 3);
 }
-async function comics(site: string) {
+// 명작 모드: 완결 + 5권 이상인 것만 (오래 연재돼 끝까지 나온 작품 위주)
+const cmFin = (r: string) => /완결|완◆|\(완\)|\s완$|완\s*◆|◆◆\s*완|^완\s/.test(r) && !/미완/.test(r);
+const cmVol = (r: string) => { const m = cmUnesc(r).match(/\d+\s*[-~]\s*0*(\d+)/); return m ? +m[1] : 0; };
+async function comics(site: string, mode = '') {
   if (site !== 'bigfile' && site !== 'ondisk') throw new Error('site=bigfile|ondisk');
-  return cached('comics2:' + site, 3 * 36e5, async () => {
+  const best = mode === 'best';
+  return cached('comics3:' + site + ':' + mode, 3 * 36e5, async () => {
     const rows: { rank: number; raw: string; genre?: string }[] = [];
     if (site === 'bigfile') {
       // PC 화면으로 받아야 순위표가 나옴 (휴대폰처럼 접속하면 모바일 페이지로 넘어감)
@@ -290,24 +296,31 @@ async function comics(site: string) {
       if (!rows.length) throw new Error(`빅파일 순위표를 못 읽었어요 (${r.url.slice(0, 60)}, ${h.length}자)`);
     } else {
       const seen = new Set<string>();
-      for (let p = 1; p <= 3; p++) {
-        const r = await fetch(`https://new.ondisk.co.kr/api/contents?cate=CTN&sort=3day_rank&page=${p}&per_page=60`, { headers: { ...CM_UA, Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', Referer: 'https://new.ondisk.co.kr/contents?cate=CTN' } });
+      const pages = best ? [['30day_comment', 8], ['3day_rank', 8]] as const : [['3day_rank', 3]] as const;
+      for (const [sort, n] of pages) for (let p = 1; p <= n; p++) {
+        const r = await fetch(`https://new.ondisk.co.kr/api/contents?cate=CTN&sort=${sort}&page=${p}&per_page=60`, { headers: { ...CM_UA, Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', Referer: 'https://new.ondisk.co.kr/contents?cate=CTN' } });
         if (!r.ok) throw new Error('온디스크 HTTP ' + r.status);
         for (const x of (await r.json())?.data?.contents || []) {
           if (seen.has(String(x.idx))) continue; seen.add(String(x.idx));
           if (x.is_adult === 'Y' || /19|성인|BL/i.test(x.sub_cate_name || '')) continue;
-          rows.push({ rank: seen.size, raw: String(x.title || ''), genre: x.sub_cate_name || '' });
+          rows.push({ rank: seen.size, raw: String(x.title || ''), genre: x.sub_cate_name || '', cmt: +x.comment || 0 } as any);
         }
       }
     }
     const pool = new Map<string, any>();
     for (const x of rows) {
       if (CM_ADULT.test(x.raw) || !cmBook(x.raw)) continue;
+      if (best && !(cmFin(x.raw) && cmVol(x.raw) >= 5)) continue;
       const title = cmClean(x.raw), k = cmKey(title);
-      if (k.length < 2 || pool.has(k)) continue;
-      pool.set(k, { title, cands: cmCands(title), raw: cmUnesc(x.raw), rank: x.rank, genre: x.genre || '', ...cmMeta(x.raw) });
+      if (k.length < 2) continue;
+      const cur = pool.get(k), cmt = (x as any).cmt || 0;
+      if (cur) { cur.cmt += cmt; continue; }
+      pool.set(k, { title, cands: cmCands(title), raw: cmUnesc(x.raw), rank: x.rank, genre: x.genre || '', cmt, nv: cmVol(x.raw), ...cmMeta(x.raw) });
     }
-    return { at: Date.now(), site, list: [...pool.values()].slice(0, 80) };
+    let list = [...pool.values()];
+    // 명작: 권수가 많을수록(오래 연재), 댓글이 많을수록 위로
+    if (best) list = list.map(x => ({ ...x, sc: Math.log2(1 + Math.min(x.nv, 60)) + Math.min(x.cmt, 20) * 0.15 + (500 - Math.min(x.rank, 500)) / 500 })).sort((a, b) => b.sc - a.sc).map((x, i) => ({ ...x, rank: i + 1 }));
+    return { at: Date.now(), site, mode, list: list.slice(0, 80) };
   });
 }
 
@@ -317,7 +330,7 @@ Deno.serve(async (req) => {
   try {
     if (src === 'netflix') return json(await netflix(), 200, 43200);
     if (src === 'steam') return json(await steam());
-    if (src === 'comics') return json(await comics(u.searchParams.get('site') || ''), 200, 10800);
+    if (src === 'comics') return json(await comics(u.searchParams.get('site') || '', u.searchParams.get('mode') || ''), 200, 10800);
     if (src === 'play') return json(await play((u.searchParams.get('pkgs') || '').split(',')), 200, 86400);
     if (src === 'appsearch') return json(await appSearch(u.searchParams.get('q') || ''), 200, 86400);
     if (src === 'kino') return json(await kino(u.searchParams.get('ch') || 'kino'));
