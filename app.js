@@ -1072,6 +1072,16 @@ const LOADERS = {
     }
     return out.sort((a, b) => b.sc - a.sc).slice(0, 24).map(v => v.it);
   },
+  async comicHot() {
+    const d = await fnCall('comics');
+    return (d.list || []).map((x, i) => {
+      const al = x.al || {}, g = [...new Set((al.genres || []).map(v => AL_G[v]).filter(Boolean))].slice(0, 3);
+      const where = [x.ranks?.bigfile && `빅파일 ${x.ranks.bigfile}위`, x.ranks?.ondisk && `온디스크 ${x.ranks.ondisk}위`].filter(Boolean).join(' · ');
+      return { src: 'cm', type: 'comic', id: al.id ? 'al' + al.id : 'k' + i, title: x.title, year: '', img: safeUrl(al.img) || '', big: safeUrl(al.img) || '', genres: g, alId: al.id || null,
+        vols: x.vols || '', end: !!x.end, cmGenre: x.genre || '', country: al.country || '', where: [], poster: true,
+        overview: [where, x.vols, x.end ? '완결' : '', g.join('·') || (x.genre && !/기타/.test(x.genre) ? x.genre : '')].filter(Boolean).join(' · ') };
+    });
+  },
   async games() { return ((await rawg(`/games?dates=${ymdOff(6)},${ymdOff(0)}&ordering=-added&page_size=20`)).results || []).filter(x => x.background_image).map(rawgItem); },
   async steamTop() { return (await fnCall('steam')).mostPlayed.slice(0, 20).map(steamItem); },
   async steamSell() { const d = await fnCall('steam'); return d.topSellers.slice(0, 20).map(x => ({ ...steamItem(x), overview: '스팀 한국 스토어 최고 판매' })); },
@@ -1109,6 +1119,7 @@ const SECS = [
   { k: 'trend', g: 'tv', b: '전 세계 화제', t: '이번 주 전 세계 화제', s: 'TMDB 트렌딩' },
   { k: 'krtv', g: 'tv', b: 'OTT 시리즈', t: '국내 OTT 시리즈 인기', s: '국내 OTT에서 볼 수 있는 것 중 전 세계 인기순' },
   { k: 'krmovie', g: 'tv', b: 'OTT 영화', t: '국내 OTT 영화 인기', s: '국내 OTT에서 볼 수 있는 것 중 전 세계 인기순' },
+  { k: 'comicHot', g: 'comic', b: '요즘 뜨는 만화', t: '요즘 뜨는 만화책', s: '빅파일 주간 TOP100 · 온디스크 3일 인기순 합산 · 19금 제외 · 3시간마다 갱신' },
   { k: 'gpHot', g: 'game', b: '게임패스 인기작', t: '게임패스로 바로 할 수 있는 인기작', s: '스팀·RAWG 인기 순위 중 게임패스에 있는 것' },
   { k: 'steamTop', g: 'game', b: '스팀 최다 플레이', t: '스팀 최다 플레이', s: '지금 동시접속자 순' },
   { k: 'steamSell', g: 'game', b: '스팀 최고 판매', t: '스팀 최고 판매', s: '스팀 한국 스토어 기준' },
@@ -1262,6 +1273,7 @@ const groups = () => {
     { id: 'apk', g: 'game', b: `모바일 게임${apkNewCount() ? ` <i class="nb">${apkNewCount()}</i>` : ''}`, items: [{ k: 'apk:fit', b: '나한테 맞는 것' }, { k: 'apk:all', b: '전체' }, { k: 'apk:hidden', b: '숨긴 것' }] },
     { id: 'rawg', g: 'game', b: '요즘 뜨는 게임', items: [{ k: 'games', b: '최근 6개월' }] },
     { id: 'tasteG', g: 'game', b: '내 취향', items: [{ k: 'tasteG', b: '비슷한 게임' }] },
+    { id: 'comicHot', g: 'comic', b: '요즘 뜨는 만화', items: [{ k: 'comicHot', b: '요즘 뜨는 만화' }] },
   ];
 };
 const secInfo = k => {
@@ -1317,7 +1329,7 @@ function readWatcha(text) {
   return rows.slice(1).filter(r => si < 0 || !/보고\s*싶/.test(r[si] || '')).map(r => [r[ti]?.trim(), r[yi]?.trim() || '', parseFloat(r[ri]) || 0, (r[ty] || '').trim().toLowerCase().startsWith('tv') ? 't' : 'm', ii >= 0 ? (r[ii] || '').trim() : '']).filter(r => r[0]);
 }
 const inMine = t => [...items.values()].some(i => norm(i.title) === norm(t));
-const avail = it => (it.type === 'game' && !gp) || it.where.some(k => subs().includes(k));
+const avail = it => it.type === 'comic' || (it.type === 'game' && !gp) || it.where.some(k => subs().includes(k));
 function renderSubs() {
   $('#subs').innerHTML = OTT.map(o => `<button type="button" class="sub" style="--c:${o.c}" data-sub="${o.k}" aria-pressed="${subs().includes(o.k)}"><i></i>${o.name}</button>`).join('');
   // 내가 켠 서비스인데 TMDB(JustWatch) 한국 데이터에 없으면 알려주기
@@ -1337,15 +1349,16 @@ function applyKino(it) {
   it.where = [...new Set([...it.where.filter(x => x !== 'rent'), ...k])]; if (!it.where.length && k.includes('rent')) it.where = ['rent'];
 }
 function dcard(it, n) {
-  applyKino(it);
-  const on = avail(it), had = inMine(it.title), hadIn = had && [...items.values()].find(i => norm(i.title) === norm(it.title)), seen = it.type !== 'game' && seenOf(it.title);
+  const cm = it.type === 'comic';
+  if (!cm) applyKino(it);
+  const on = avail(it), had = inMine(it.title), hadIn = had && [...items.values()].find(i => norm(i.title) === norm(it.title)), seen = it.type !== 'game' && !cm && seenOf(it.title);
   const soonChips = (it.soon || []).filter(x => OTTK[x.k]).map(x => { const d = new Date(x.d + 'T00:00:00'); return `<span class="soon" style="--c:${OTTK[x.k].c}">${OTTK[x.k].name} ${d.getMonth() + 1}/${d.getDate()} 공개</span>`; }).join('');
-  const where = it.type === 'game' && !gp ? '' : `<div class="where">${soonChips}${it.where.length || soonChips ? it.where.map(k => k === 'rent' ? '<span>대여·구매만</span>' : k === 'theater' ? '<span class="on" style="--c:#7a5af8">극장 상영 중</span>' : !OTTK[k] ? '' : `<span class="${subs().includes(k) ? 'on' : ''}" style="--c:${OTTK[k].c}">${OTTK[k].name}</span>`).join('') : (it.type === 'game' ? '<span>게임패스 없음</span>' : '<span>국내 스트리밍 없음</span>')}</div>`;
+  const where = cm || (it.type === 'game' && !gp) ? '' : `<div class="where">${soonChips}${it.where.length || soonChips ? it.where.map(k => k === 'rent' ? '<span>대여·구매만</span>' : k === 'theater' ? '<span class="on" style="--c:#7a5af8">극장 상영 중</span>' : !OTTK[k] ? '' : `<span class="${subs().includes(k) ? 'on' : ''}" style="--c:${OTTK[k].c}">${OTTK[k].name}</span>`).join('') : (it.type === 'game' ? '<span>게임패스 없음</span>' : '<span>국내 스트리밍 없음</span>')}</div>`;
   return `<div class="dcard ${on ? '' : 'off'} ${seen?.exact ? 'seen' : ''} ${it.type === 'game' && !it.poster ? 'wide' : ''}">
     <div class="dimg ${safeUrl(it.img) ? '' : 'noimg'}" style="${safeUrl(it.img) ? `background-image:url('${safeUrl(it.img)}')${safeUrl(it.img2) ? `,url('${safeUrl(it.img2)}')` : ''}` : ''}" data-ph="${esc((it.title || '').slice(0, 14))}"><span class="drank">${esc(it.rank || n)}</span>${seen ? `<span class="dseen">${seen.exact ? '봤음' : seen.part ? '일부 시즌 봤음' : '이전 시즌 봤음'}${seen.r ? ' ★' + seen.r : ''}</span>` : ''}
-      ${had ? `<button type="button" class="dadd" disabled>${hadIn?.list === 'together' ? '같이 봄 ✓' : '내 목록 ✓'}</button>` : `<span class="dadd2"><button type="button" class="dadd" data-dadd="${esc(it.src + ':' + it.type + ':' + it.id)}" data-dlist="mine">+ 내 목록</button>${it.type !== 'game' ? `<button type="button" class="dadd tog" data-dadd="${esc(it.src + ':' + it.type + ':' + it.id)}" data-dlist="together">+ 같이</button>` : ''}</span>`}</div>
-    <div class="dtitle">${esc(it.title)}<a class="dgo" href="https://www.google.com/search?q=${encodeURIComponent(it.title + ' ' + (it.year || '') + (it.type === 'game' ? ' 게임' : it.type === 'movie' ? ' 영화' : ' 드라마'))}" target="_blank" rel="noopener" title="구글에서 찾아보기" aria-label="구글에서 찾아보기">G</a>${it.type !== 'game' ? `<button type="button" class="dgo dw" data-dw="${esc(it.src + ':' + it.type + ':' + it.id)}" title="봤어요 · 별점 남기기" aria-label="봤어요 · 별점 남기기">W</button>` : ''}</div>
-    <div class="dsub">${[it.year, it.kindUnknown ? '' : { tv: '시리즈', movie: '영화', game: '게임' }[it.type]].filter(Boolean).join(' · ')}</div>
+      ${had ? `<button type="button" class="dadd" disabled>${hadIn?.list === 'together' ? '같이 봄 ✓' : '내 목록 ✓'}</button>` : `<span class="dadd2"><button type="button" class="dadd" data-dadd="${esc(it.src + ':' + it.type + ':' + it.id)}" data-dlist="mine">+ 내 목록</button>${it.type !== 'game' && !cm ? `<button type="button" class="dadd tog" data-dadd="${esc(it.src + ':' + it.type + ':' + it.id)}" data-dlist="together">+ 같이</button>` : ''}</span>`}</div>
+    <div class="dtitle">${esc(it.title)}<a class="dgo" href="https://www.google.com/search?q=${encodeURIComponent(it.title + ' ' + (it.year || '') + (cm ? ' 만화' : it.type === 'game' ? ' 게임' : it.type === 'movie' ? ' 영화' : ' 드라마'))}" target="_blank" rel="noopener" title="구글에서 찾아보기" aria-label="구글에서 찾아보기">G</a>${it.type !== 'game' && !cm ? `<button type="button" class="dgo dw" data-dw="${esc(it.src + ':' + it.type + ':' + it.id)}" title="봤어요 · 별점 남기기" aria-label="봤어요 · 별점 남기기">W</button>` : ''}</div>
+    <div class="dsub">${[it.year, it.kindUnknown ? '' : { tv: '시리즈', movie: '영화', game: '게임', comic: it.country === 'KR' ? '웹툰' : '만화책' }[it.type]].filter(Boolean).join(' · ')}</div>
     ${where}${it.overview ? `<div class="dover">${esc(it.overview)}</div>` : ''}
   </div>`;
 }
@@ -1374,27 +1387,27 @@ function renderTabs() {
   const cur = groupOf(dSec);
   const row = (g, label) => `<div class="grp"><b>${label}</b>${groups().filter(x => x.g === g).map(x => `<button type="button" class="dtab" role="tab" data-grp="${x.id}" aria-selected="${x === cur || x.id === cur?.id}">${x.b}</button>`).join('')}</div>`;
   const subRow = cur && cur.items.length > 1 ? `<div class="grp sub"><b>${esc(cur.b)}</b>${cur.items.map(i => `<button type="button" class="dtab s" data-sec="${i.k}" aria-selected="${i.k === dSec}">${i.b}</button>`).join('')}</div>` : '';
-  $('#dTabs').innerHTML = row('tv', '영상') + row('game', '게임') + subRow;
+  $('#dTabs').innerHTML = row('tv', '영상') + row('game', '게임') + row('comic', '만화') + subRow;
 }
 function renderDiscover() {
   renderSubs(); renderTabs();
   if (!groupOf(dSec)) { dSec = groups()[0].items[0].k; loadSec(dSec).catch(() => { }); }
-  $('.dfilters').hidden = dSec.startsWith('apk:');
+  $('.dfilters').hidden = dSec.startsWith('apk:') || groupOf(dSec)?.g === 'comic';
   if (dSec.startsWith('apk:')) return renderApk();
   const sec = secInfo(dSec);
   if (!dData || !dData.L[sec.k] && !dData.errs[sec.k]) { $('#dLists').innerHTML = `<section class="dsec"><h2>${sec.t}<small>불러오는 중…</small></h2></section>`; return; }
   let list = dData.L[sec.k] || [];
-  if (list.some(i => i.type !== 'game')) { list.forEach(applyKino); if (!sec.k.startsWith('kino:') && sec.k !== 'taste') warmKino(); }
-  const tvSec = groupOf(dSec)?.g === 'tv' || list.some(i => i.type !== 'game');
+  if (list.some(i => i.type !== 'game' && i.type !== 'comic')) { list.forEach(applyKino); if (!sec.k.startsWith('kino:') && sec.k !== 'taste') warmKino(); }
+  const tvSec = groupOf(dSec)?.g === 'tv' || list.some(i => i.type !== 'game' && i.type !== 'comic');
   $('#dKind').hidden = !tvSec;
   if (tvSec && dKind !== 'all') list = list.filter(i => i.type === dKind);
-  if (dOnlyMine) list = list.filter(avail);
+  if (dOnlyMine && groupOf(dSec)?.g !== 'comic') list = list.filter(avail);
   if (dHideSeen) list = list.filter(i => !(i.type !== 'game' && seenOf(i.title)?.exact));
   const sub = sec.k === 'nf' && dData.nfWeek ? `${sec.s} · ${dData.nfWeek} 주` : sec.s;
   const empty = dData.errs[sec.k] ? esc(dData.errs[sec.k])
     : (sec.k === 'taste' || sec.k === 'tasteG') && !(dData.L[sec.k] || []).length ? '목록에 작품을 담고 "하는 중"이나 "다 했음"으로 바꾸면 비슷한 걸 찾아드려요.'
     : dOnlyMine ? '내 구독에서 볼 수 있는 작품이 없어요.' : dKind !== 'all' ? `이 순위에는 ${dKind === 'movie' ? '영화' : '시리즈'}가 없어요.` : '보여줄 작품이 없어요.';
-  $('#dLists').innerHTML = `<section class="dsec"><h2>${sec.t}<small>${sub}</small></h2>${list.length ? `<div class="dgrid ${list.every(i => i.type === 'game') ? 'games' : ''}">${list.map((it, i) => dcard(it, i + 1)).join('')}</div>` : `<p class="dmsg">${empty}</p>`}</section>`;
+  $('#dLists').innerHTML = `<section class="dsec"><h2>${sec.t}<small>${sub}</small></h2>${list.length ? `<div class="dgrid ${list.every(i => i.type === 'game') ? 'games' : ''}${list.every(i => i.type === 'comic') ? ' comics' : ''}">${list.map((it, i) => dcard(it, i + 1)).join('')}</div>` : `<p class="dmsg">${empty}</p>`}</section>`;
 }
 function openDiscover() {
   if (!dData) dData = { L: {}, errs: {}, pending: new Set() };
@@ -1417,6 +1430,11 @@ async function addFromDiscover(key, list = 'mine', extra = {}) {
   let time = 2, energy = 2;
   if (src === 'tmdb') { const g = it.genre_ids, light = g.some(v => LIGHT_TV.includes(v)), heavy = g.some(v => HEAVY_TV.includes(v)); time = type === 'tv' && light ? 1 : 2; energy = light ? 1 : heavy ? 3 : 2; }
   else { const g = it.genres || [], light = g.some(v => LIGHT_G.includes(v)), heavy = g.some(v => HEAVY_G.includes(v)); time = energy = light ? 1 : heavy ? 3 : 2; }
+  if (type === 'comic') {
+    const c = { id: newId(), title: it.title, type: 'comic', sub: it.country === 'KR' ? 'webtoon' : 'book', genres: it.genres || [], time: 1, energy: 1, status: 'want', why: it.overview, whyAuto: true, metaAuto: true, prog: '', due: '', img: it.big || it.img || '', ...(it.alId ? { ref: { src: 'anilist', id: it.alId } } : {}), created: Date.now(), list };
+    Object.assign(c, extra); await put(c); renderDiscover();
+    return toast(`"${it.title.slice(0, 18)}" 내 목록에 담았어요`, '보러 가기', () => { location.hash = ''; });
+  }
   const why = src === 'tmdb' ? firstSentence(it.desc || '') : it.overview;
   const n = { id: newId(), title: it.title, type: type === 'game' ? 'game' : 'tv', sub: type === 'movie' ? 'movie' : type === 'tv' ? 'drama' : undefined, genres: src === 'tmdb' ? genresTmdb(it.genre_ids) : genresRawg(it.genres), time, energy, status: 'want', why, whyAuto: true, metaAuto: true, prog: '', due: '', img: it.big || it.img, ott: it.where, ref: { src, type, id }, created: Date.now(), list };
   Object.assign(n, extra);
