@@ -1431,8 +1431,8 @@ function dcard(it, n) {
 }
 let dSec = (() => { try { return localStorage.getItem('jjam-dsec') || 'nf'; } catch (e) { return 'nf'; } })();
 const secP = {}; // 섹션별 불러오기 (한 번만, 6시간 유지)
-const SEC_LS = 'jjam-sec2:';
-try { Object.keys(localStorage).filter(k => k.startsWith('jjam-sec:')).forEach(k => localStorage.removeItem(k)); } catch (e) { }
+const SEC_LS = 'jjam-sec3:';
+try { Object.keys(localStorage).filter(k => /^jjam-sec2?:/.test(k)).forEach(k => localStorage.removeItem(k)); } catch (e) { }
 function loadSec(k) {
   if (k.startsWith('apk:')) return loadApk();
   if (secP[k] && Date.now() - secP[k].t < 6 * 36e5) return secP[k].p;
@@ -1474,7 +1474,8 @@ function renderDiscover() {
   const empty = dData.errs[sec.k] ? esc(dData.errs[sec.k])
     : (sec.k === 'taste' || sec.k === 'tasteG') && !(dData.L[sec.k] || []).length ? '목록에 작품을 담고 "하는 중"이나 "다 했음"으로 바꾸면 비슷한 걸 찾아드려요.'
     : dOnlyMine ? '내 구독에서 볼 수 있는 작품이 없어요.' : dKind !== 'all' ? `이 순위에는 ${dKind === 'movie' ? '영화' : '시리즈'}가 없어요.` : '보여줄 작품이 없어요.';
-  $('#dLists').innerHTML = `<section class="dsec"><h2>${sec.t}<small>${sub}</small></h2>${list.length ? `<div class="dgrid ${list.every(i => i.type === 'game') ? 'games' : ''}${list.every(i => i.type === 'comic') ? ' comics' : ''}">${list.map((it, i) => dcard(it, i + 1)).join('')}</div>` : `<p class="dmsg">${empty}</p>`}</section>`;
+  const busy = dData.pending.has(sec.k) || !!cmProg[sec.k];
+  $('#dLists').innerHTML = `<section class="dsec"><h2>${sec.t}<small>${sub}</small><button type="button" class="drefresh" data-drefresh="${esc(sec.k)}" ${busy ? 'disabled' : ''} title="새로 불러오기" aria-label="새로 불러오기">↻</button></h2>${list.length ? `<div class="dgrid ${list.every(i => i.type === 'game') ? 'games' : ''}${list.every(i => i.type === 'comic') ? ' comics' : ''}">${list.map((it, i) => dcard(it, i + 1)).join('')}</div>` : `<p class="dmsg">${empty}</p>`}</section>`;
 }
 function openDiscover() {
   if (!dData) dData = { L: {}, errs: {}, pending: new Set() };
@@ -1624,7 +1625,15 @@ async function apkAdd(id) {
   const n = { id: newId(), title: g.title, type: 'game', sub: 'mobile', genres: GENRE_VOCAB.mobile.includes(g.genre) ? [g.genre] : [], time: 2, energy: 2, status: 'want', why: g.memo || '', whyAuto: true, metaAuto: true, prog: '', due: '', img: apkOk(g.img), ref: { src: 'apkvision', id: g.id }, src: 'apkvision', created: Date.now(), list: 'mine' };
   await put(n); renderDiscover(); toast(`"${g.title.slice(0, 18)}" 내 목록에 담았어요`, '보러 가기', () => { location.hash = ''; });
 }
+// 목록 새로고침: 폰에 저장해 둔 목록을 버리고 다시 받음
+function refreshSec(k) {
+  delete secP[k]; try { localStorage.removeItem(SEC_LS + k); } catch (e) { }
+  for (const m in fnMemo) delete fnMemo[m];
+  if (dData) { delete dData.L[k]; delete dData.errs[k]; }
+  renderDiscover(); loadSec(k).catch(() => { });
+}
 $('#dLists').addEventListener('click', e => {
+  const rf = e.target.closest('[data-drefresh]'); if (rf) return refreshSec(rf.dataset.drefresh);
   const t = e.target.closest('[data-apkadd],[data-apkhide],[data-asort],[data-af],[data-actl],[data-aty],[data-amore],[data-apkd]'); if (!t) return;
   const d = t.dataset;
   if (d.apkadd) return apkAdd(d.apkadd);
