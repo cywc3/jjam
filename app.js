@@ -876,6 +876,7 @@ $('#setDlg').addEventListener('click', e => { if (e.target.id === 'setDlg') $('#
 $('#setForm').addEventListener('submit', async e => {
   e.preventDefault(); settings = { ...settings, tmdb: $('#sTmdb').value.trim(), rawg: $('#sRawg').value.trim(), kakao: $('#sKakao').value.trim(), auto: $('#sAuto').checked }; dData = null; for (const k in secP) delete secP[k];
   await saveSettings(); $('#setDlg').classList.remove('on');
+  if (!$('#discover').hidden) openDiscover();
 });
 $('#logoutBtn').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
 $('#expBtn').addEventListener('click', () => {
@@ -1115,9 +1116,11 @@ async function kakaoBook(cands) {
   const hit = kbCache[key]; if (hit && (hit.v || Date.now() - hit.t < 7 * 864e5)) return hit.v;
   let best = null;
   for (const q of cands) {
-    const r = await fetch(`https://dapi.kakao.com/v3/search/book?target=title&size=20&query=${encodeURIComponent(q)}`, { headers: { Authorization: 'KakaoAK ' + settings.kakao } });
+    const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 8000);
+    let r; try { r = await fetch(`https://dapi.kakao.com/v3/search/book?target=title&size=20&query=${encodeURIComponent(q)}`, { headers: { Authorization: 'KakaoAK ' + settings.kakao }, signal: ac.signal }); } catch (e) { return undefined; } finally { clearTimeout(tm); } // 늦으면 이번엔 건너뜀 (저장 안 함)
     if (r.status === 401 || r.status === 403) throw new Error('카카오 REST 키가 맞지 않아요 (설정 ⚙)');
-    if (!r.ok) throw new Error('카카오 책 검색 ' + r.status);
+    if (r.status === 429) throw new Error('카카오 책 검색이 잠시 막혔어요 (너무 많이 부름)');
+    if (!r.ok) return undefined;
     const k = cmK(q);
     const docs = ((await r.json()).documents || []).map(d => {
       const base = d.title.replace(/\([^)]*\)/g, ' ').replace(/[\s.]*(?:제?\s*\d+\s*(?:권|부)?|[상중하]|완결|세트|SET)\s*$/gi, '').replace(/\s*(?:\d+\s*)?$/, '').trim();
@@ -1140,20 +1143,30 @@ async function kakaoBook(cands) {
 }
 async function comicSite(site) {
   if (!settings.kakao) throw new Error('설정(⚙)에서 카카오 REST API 키를 넣으면 표지가 있는 단행본만 골라 보여 드려요');
+  const k = 'comic:' + site, name = site === 'ondisk' ? '온디스크' : '빅파일', G = { 코메디: '코미디', '액션/공포': '액션', '드라마/순정': '로맨스' };
   const d = await fnCall('comics&site=' + site);
   const list = d.list || [], out = new Array(list.length).fill(null);
-  let i = 0, err = null;
-  const work = async () => { while (i < list.length && !err) { const n = i++; try { out[n] = await kakaoBook(list[n].cands || [list[n].title]); } catch (e) { err = e; } } };
-  await Promise.all([work(), work(), work(), work()]);
-  kbSave();
-  if (err && !out.some(Boolean)) throw err;
-  const name = site === 'ondisk' ? '온디스크' : '빅파일', G = { 코메디: '코미디', '액션/공포': '액션', '드라마/순정': '로맨스' };
-  return list.map((x, n) => [x, out[n]]).filter(([, b]) => b).slice(0, 40).map(([x, b], n) => ({
+  const cards = () => list.map((x, n) => [x, out[n]]).filter(([, b]) => b).slice(0, 40).map(([x, b], n) => ({
     src: 'cm', type: 'comic', id: site + (b.isbn || n), title: x.title, year: '', img: b.big || b.img, big: b.big || b.img, genres: G[x.genre] ? [G[x.genre]] : [], kb: b,
     vols: x.vols || '', end: !!x.end, where: [], poster: true, rank: String(n + 1),
     overview: [`${name} ${x.rank}위`, b.pub, x.vols, x.end ? '완결' : ''].filter(Boolean).join(' · '),
   }));
+  let i = 0, done = 0, err = null, last = 0;
+  const show = force => { // 찾는 대로 바로 보여 줌
+    if (!dData) return; cmProg[k] = done < list.length ? `표지 찾는 중 ${done}/${list.length}` : '';
+    if (!force && Date.now() - last < 700) return; last = Date.now();
+    const c = cards(); if (c.length) { dData.L[k] = c; dData.errs[k] = ''; }
+    if (dSec === k && !$('#discover').hidden) renderDiscover();
+  };
+  const work = async () => { while (i < list.length && !err) { const n = i++; try { out[n] = await kakaoBook(list[n].cands || [list[n].title]); } catch (e) { err = e; } done++; show(); } };
+  show(true);
+  await Promise.all([work(), work(), work(), work()]);
+  kbSave(); cmProg[k] = '';
+  if (err && !out.some(Boolean)) throw err;
+  if (err) toast(err.message);
+  return cards();
 }
+const cmProg = {};
 const SECS = [
   { k: 'nf', g: 'tv', b: '넷플릭스 Top 10', t: '넷플릭스 한국 Top 10', s: '넷플릭스 공식 주간 순위' },
   { k: 'kdrama', g: 'tv', b: '한국 시리즈·예능', t: '한국 시리즈·예능 인기', s: '최근 2년 한국 작품 인기순' },
@@ -1423,9 +1436,9 @@ function loadSec(k) {
   const om = k.match(/^ott:(\w+):(new|all)$/), km = k.match(/^kino:(\w+):(\w*)$/);
   const fn = LOADERS[k] || (om ? () => loadOtt(om[1], om[2]) : km ? () => loadKino(km[1], km[2] || null) : null);
   if (!fn) return Promise.reject(new Error('unknown'));
-  const p = fn().then(v => { dData.L[k] = v; dData.errs[k] = ''; if (!v.some(i => i.matchErr)) try { localStorage.setItem(SEC_LS + k, JSON.stringify({ t: Date.now(), v })); } catch (e) { } return v; })
-    .catch(e => { dData.L[k] = []; dData.errs[k] = e.message; delete secP[k]; throw e; })
-    .finally(() => { dData.pending.delete(k); markGP(); if (k === dSec || k === 'gp') renderDiscover(); });
+  const p = fn().then(v => { if (!dData) return v; dData.L[k] = v; dData.errs[k] = ''; if (!v.some(i => i.matchErr)) try { localStorage.setItem(SEC_LS + k, JSON.stringify({ t: Date.now(), v })); } catch (e) { } return v; })
+    .catch(e => { delete secP[k]; if (dData) { dData.L[k] = []; dData.errs[k] = e.message; } throw e; })
+    .finally(() => { if (!dData) return; dData.pending.delete(k); markGP(); if (k === dSec || k === 'gp') renderDiscover(); });
   secP[k] = { t: Date.now(), p }; return p;
 }
 function renderTabs() {
@@ -1440,7 +1453,7 @@ function renderDiscover() {
   $('.dfilters').hidden = dSec.startsWith('apk:') || groupOf(dSec)?.g === 'comic';
   if (dSec.startsWith('apk:')) return renderApk();
   const sec = secInfo(dSec);
-  if (!dData || !dData.L[sec.k] && !dData.errs[sec.k]) { $('#dLists').innerHTML = `<section class="dsec"><h2>${sec.t}<small>불러오는 중…</small></h2></section>`; return; }
+  if (!dData || !dData.L[sec.k] && !dData.errs[sec.k]) { $('#dLists').innerHTML = `<section class="dsec"><h2>${sec.t}<small>${cmProg[sec.k] || '불러오는 중…'}</small></h2></section>`; return; }
   let list = dData.L[sec.k] || [];
   if (list.some(i => i.type !== 'game' && i.type !== 'comic')) { list.forEach(applyKino); if (!sec.k.startsWith('kino:') && sec.k !== 'taste') warmKino(); }
   const tvSec = groupOf(dSec)?.g === 'tv' || list.some(i => i.type !== 'game' && i.type !== 'comic');
@@ -1448,7 +1461,7 @@ function renderDiscover() {
   if (tvSec && dKind !== 'all') list = list.filter(i => i.type === dKind);
   if (dOnlyMine && groupOf(dSec)?.g !== 'comic') list = list.filter(avail);
   if (dHideSeen) list = list.filter(i => !(i.type !== 'game' && seenOf(i.title)?.exact));
-  const sub = sec.k === 'nf' && dData.nfWeek ? `${sec.s} · ${dData.nfWeek} 주` : sec.s;
+  const sub = sec.k === 'nf' && dData.nfWeek ? `${sec.s} · ${dData.nfWeek} 주` : cmProg[sec.k] ? `${cmProg[sec.k]} · ${sec.s}` : sec.s;
   const empty = dData.errs[sec.k] ? esc(dData.errs[sec.k])
     : (sec.k === 'taste' || sec.k === 'tasteG') && !(dData.L[sec.k] || []).length ? '목록에 작품을 담고 "하는 중"이나 "다 했음"으로 바꾸면 비슷한 걸 찾아드려요.'
     : dOnlyMine ? '내 구독에서 볼 수 있는 작품이 없어요.' : dKind !== 'all' ? `이 순위에는 ${dKind === 'movie' ? '영화' : '시리즈'}가 없어요.` : '보여줄 작품이 없어요.';
