@@ -1396,6 +1396,36 @@ function readWatcha(text) {
   return rows.slice(1).filter(r => si < 0 || !/보고\s*싶/.test(r[si] || '')).map(r => [r[ti]?.trim(), r[yi]?.trim() || '', parseFloat(r[ri]) || 0, (r[ty] || '').trim().toLowerCase().startsWith('tv') ? 't' : 'm', ii >= 0 ? (r[ii] || '').trim() : '']).filter(r => r[0]);
 }
 const inMine = t => [...items.values()].some(i => norm(i.title) === norm(t));
+/* 만화책은 이름이 조금 달라도 같은 작품으로: 띄어쓰기·괄호·판본 이름(완전판·애장판…)·끝 권수를 빼고 비교,
+   한쪽이 다른 쪽을 포함하거나 글자 구성이 거의 같으면 같다고 봄. 내 만화책은 목록 제목 + 폰 파일·폴더 이름까지 */
+const ckey = s => (s || '').toLowerCase()
+  .replace(/[\[(【〈<][^\])】〉>]*[\])】〉>]/g, ' ')
+  .replace(/완전판|애장판|신장판|복각판|개정판|소장판|소장본|풀\s*컬러|컬러판?|e\s*북본?|고화질|고화소장|소장|완결|미완|단행본|만화책|코믹스?|합본|특별판|한정판|디럭스\s*에디션/g, ' ')
+  .replace(/(?:제?\s*\d+\s*(?:권|화|부)?\s*(?:[-~]\s*\d+\s*(?:권|화)?)?|\d+기|part\s*\d+|vol\.?\s*\d+)\s*$/i, '')
+  .replace(/[^0-9a-z가-힣ぁ-んァ-ン一-龥]/g, '');
+function bigramSim(a, b) {
+  if (a.length < 2 || b.length < 2) return 0;
+  const g = s => { const m = new Map(); for (let i = 0; i < s.length - 1; i++) { const x = s.slice(i, i + 2); m.set(x, (m.get(x) || 0) + 1); } return m; };
+  const A = g(a), B = g(b); let hit = 0;
+  for (const [x, n] of A) hit += Math.min(n, B.get(x) || 0);
+  return 2 * hit / (a.length + b.length - 2);
+}
+const ckSame = (a, b, deep = true) => {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  // "SLAM DUNK 슬램덩크"처럼 영어가 섞였으면 한글 부분만으로도 비교
+  if (deep && /[가-힣]/.test(a) && /[가-힣]/.test(b) && /[a-z]/.test(a + b)) { const ka = a.replace(/[a-z]/g, ''), kb = b.replace(/[a-z]/g, ''); if (ka.length >= 2 && kb.length >= 2 && ckSame(ka, kb, false)) return true; }
+  const [s, l] = a.length < b.length ? [a, b] : [b, a];
+  if (s.length >= 3 && l.includes(s) && s.length / l.length >= 0.45) return true;
+  return s.length >= 4 && bigramSim(a, b) >= 0.78;
+};
+const comicNames = i => [i.title, i.origTitle, ...(filesOf(i).slice(0, 3).map(f => comicSeries({ name: f.split('/').pop(), dir: f.split('/').slice(0, -1).join('/') }))), dirOf(i).split('/').pop()].filter(Boolean);
+function mineOf(it) {
+  const n = norm(it.title), exact = [...items.values()].find(i => norm(i.title) === n);
+  if (exact || it.type !== 'comic') return exact || null;
+  const keys = [...new Set([it.title, it.kb?.title].filter(Boolean).map(ckey))].filter(x => x.length >= 2);
+  return [...items.values()].find(i => i.type === 'comic' && comicNames(i).some(nm => { const k = ckey(nm); return keys.some(x => ckSame(x, k)); })) || null;
+}
 const avail = it => it.type === 'comic' || (it.type === 'game' && !gp) || it.where.some(k => subs().includes(k));
 function renderSubs() {
   $('#subs').innerHTML = OTT.map(o => `<button type="button" class="sub" style="--c:${o.c}" data-sub="${o.k}" aria-pressed="${subs().includes(o.k)}"><i></i>${o.name}</button>`).join('');
@@ -1418,12 +1448,12 @@ function applyKino(it) {
 function dcard(it, n) {
   const cm = it.type === 'comic';
   if (!cm) applyKino(it);
-  const on = avail(it), had = inMine(it.title), hadIn = had && [...items.values()].find(i => norm(i.title) === norm(it.title)), seen = it.type !== 'game' && !cm && seenOf(it.title);
+  const hadIn = mineOf(it), on = avail(it), had = !!hadIn, seen = it.type !== 'game' && !cm && seenOf(it.title);
   const soonChips = (it.soon || []).filter(x => OTTK[x.k]).map(x => { const d = new Date(x.d + 'T00:00:00'); return `<span class="soon" style="--c:${OTTK[x.k].c}">${OTTK[x.k].name} ${d.getMonth() + 1}/${d.getDate()} 공개</span>`; }).join('');
   const where = cm || (it.type === 'game' && !gp) ? '' : `<div class="where">${soonChips}${it.where.length || soonChips ? it.where.map(k => k === 'rent' ? '<span>대여·구매만</span>' : k === 'theater' ? '<span class="on" style="--c:#7a5af8">극장 상영 중</span>' : !OTTK[k] ? '' : `<span class="${subs().includes(k) ? 'on' : ''}" style="--c:${OTTK[k].c}">${OTTK[k].name}</span>`).join('') : (it.type === 'game' ? '<span>게임패스 없음</span>' : '<span>국내 스트리밍 없음</span>')}</div>`;
   return `<div class="dcard ${on ? '' : 'off'} ${seen?.exact ? 'seen' : ''} ${it.type === 'game' && !it.poster ? 'wide' : ''}">
     <div class="dimg ${safeUrl(it.img) ? '' : 'noimg'}" style="${safeUrl(it.img) ? `background-image:url('${safeUrl(it.img)}')${safeUrl(it.img2) ? `,url('${safeUrl(it.img2)}')` : ''}` : ''}" data-ph="${esc((it.title || '').slice(0, 14))}"><span class="drank">${esc(it.rank || n)}</span>${seen ? `<span class="dseen">${seen.exact ? '봤음' : seen.part ? '일부 시즌 봤음' : '이전 시즌 봤음'}${seen.r ? ' ★' + seen.r : ''}</span>` : ''}
-      ${had ? `<button type="button" class="dadd" disabled>${hadIn?.list === 'together' ? '같이 봄 ✓' : '내 목록 ✓'}</button>` : `<span class="dadd2"><button type="button" class="dadd" data-dadd="${esc(it.src + ':' + it.type + ':' + it.id)}" data-dlist="mine">+ 내 목록</button>${it.type !== 'game' && !cm ? `<button type="button" class="dadd tog" data-dadd="${esc(it.src + ':' + it.type + ':' + it.id)}" data-dlist="together">+ 같이</button>` : ''}</span>`}</div>
+      ${had ? `<button type="button" class="dadd" disabled title="${esc(hadIn.title || '')}">${hadIn?.list === 'together' ? '같이 봄 ✓' : '내 목록 ✓'}</button>` : `<span class="dadd2"><button type="button" class="dadd" data-dadd="${esc(it.src + ':' + it.type + ':' + it.id)}" data-dlist="mine">+ 내 목록</button>${it.type !== 'game' && !cm ? `<button type="button" class="dadd tog" data-dadd="${esc(it.src + ':' + it.type + ':' + it.id)}" data-dlist="together">+ 같이</button>` : ''}</span>`}</div>
     <div class="dtitle">${esc(it.title)}<a class="dgo" href="https://www.google.com/search?q=${encodeURIComponent(it.title + ' ' + (it.year || '') + (cm ? ' 만화' : it.type === 'game' ? ' 게임' : it.type === 'movie' ? ' 영화' : ' 드라마'))}" target="_blank" rel="noopener" title="구글에서 찾아보기" aria-label="구글에서 찾아보기">G</a>${it.type !== 'game' && !cm ? `<button type="button" class="dgo dw" data-dw="${esc(it.src + ':' + it.type + ':' + it.id)}" title="봤어요 · 별점 남기기" aria-label="봤어요 · 별점 남기기">W</button>` : ''}</div>
     <div class="dsub">${[it.year, it.kindUnknown ? '' : { tv: '시리즈', movie: '영화', game: '게임', comic: it.country === 'KR' ? '웹툰' : '만화책' }[it.type]].filter(Boolean).join(' · ')}</div>
     ${where}${it.overview ? `<div class="dover">${esc(it.overview)}</div>` : ''}
@@ -1514,7 +1544,7 @@ $('#dTabs').addEventListener('click', e => {
 });
 async function addFromDiscover(key, list = 'mine', extra = {}) {
   const [src, type, id] = key.split(':');
-  const it = Object.values(dData?.L || {}).flat().find(x => x.src === src && x.type === type && String(x.id) === id); if (!it || inMine(it.title)) return;
+  const it = Object.values(dData?.L || {}).flat().find(x => x.src === src && x.type === type && String(x.id) === id); if (!it || mineOf(it)) return;
   let time = 2, energy = 2;
   if (src === 'tmdb') { const g = it.genre_ids, light = g.some(v => LIGHT_TV.includes(v)), heavy = g.some(v => HEAVY_TV.includes(v)); time = type === 'tv' && light ? 1 : 2; energy = light ? 1 : heavy ? 3 : 2; }
   else { const g = it.genres || [], light = g.some(v => LIGHT_G.includes(v)), heavy = g.some(v => HEAVY_G.includes(v)); time = energy = light ? 1 : heavy ? 3 : 2; }
