@@ -310,7 +310,7 @@ function subscribe() {
 async function loadSettings() {
   const { data } = await sb.from('settings').select('*').eq('user_id', user.id).maybeSingle();
   let localSubs = null; try { localSubs = JSON.parse(localStorage.getItem('jjam-subs') || 'null'); } catch (e) { }
-  if (data) settings = { tmdb: data.tmdb_token || '', rawg: data.rawg_key || '', auto: data.auto_fill !== false, subs: data.prefs?.subs || localSubs || null };
+  if (data) settings = { tmdb: data.tmdb_token || '', rawg: data.rawg_key || '', auto: data.auto_fill !== false, subs: data.prefs?.subs || localSubs || null, kakao: data.prefs?.kakao || '' };
   else settings.subs = localSubs;
   watcha = data?.prefs?.watcha || watcha; seenX = data?.prefs?.seen || seenX; wIdx = null;
   apk = { hidden: [], known: '', ...(data?.prefs?.apk || {}) };
@@ -319,7 +319,7 @@ async function loadSettings() {
 async function saveSettings(quiet) {
   try { localStorage.setItem('jjam-subs', JSON.stringify(settings.subs || null)); } catch (e) { }
   const row = { user_id: user.id, tmdb_token: settings.tmdb, rawg_key: settings.rawg, auto_fill: settings.auto };
-  let { error } = await sb.from('settings').upsert({ ...row, prefs: { subs: settings.subs, ...(watcha ? { watcha } : {}), seen: seenX, apk } });
+  let { error } = await sb.from('settings').upsert({ ...row, prefs: { subs: settings.subs, ...(watcha ? { watcha } : {}), seen: seenX, apk, ...(settings.kakao ? { kakao: settings.kakao } : {}) } });
   if (error && /prefs/.test(error.message)) {
     ({ error } = await sb.from('settings').upsert(row));
     if (!error && !quiet) toast('저장했어요. 구독 선택을 다른 기기와 맞추려면 SQL 한 줄이 필요해요 (README 참고)');
@@ -868,13 +868,13 @@ $('#delBtn').addEventListener('click', e => {
 
 /* ---------- settings dialog ---------- */
 $('#setBtn').addEventListener('click', () => {
-  $('#sTmdb').value = settings.tmdb; $('#sRawg').value = settings.rawg; $('#sAuto').checked = settings.auto; syncWatchaNote();
+  $('#sTmdb').value = settings.tmdb; $('#sRawg').value = settings.rawg; $('#sKakao').value = settings.kakao || ''; $('#sAuto').checked = settings.auto; syncWatchaNote();
   $('#who').textContent = user?.email ? `${user.email}로 로그인됨` : ''; $('#setDlg').classList.add('on');
 });
 $('#setClose').addEventListener('click', () => $('#setDlg').classList.remove('on'));
 $('#setDlg').addEventListener('click', e => { if (e.target.id === 'setDlg') $('#setDlg').classList.remove('on'); });
 $('#setForm').addEventListener('submit', async e => {
-  e.preventDefault(); settings = { ...settings, tmdb: $('#sTmdb').value.trim(), rawg: $('#sRawg').value.trim(), auto: $('#sAuto').checked }; dData = null; for (const k in secP) delete secP[k];
+  e.preventDefault(); settings = { ...settings, tmdb: $('#sTmdb').value.trim(), rawg: $('#sRawg').value.trim(), kakao: $('#sKakao').value.trim(), auto: $('#sAuto').checked }; dData = null; for (const k in secP) delete secP[k];
   await saveSettings(); $('#setDlg').classList.remove('on');
 });
 $('#logoutBtn').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
@@ -1072,16 +1072,8 @@ const LOADERS = {
     }
     return out.sort((a, b) => b.sc - a.sc).slice(0, 24).map(v => v.it);
   },
-  async comicHot() {
-    const d = await fnCall('comics');
-    return (d.list || []).map((x, i) => {
-      const al = x.al || {}, g = [...new Set((al.genres || []).map(v => AL_G[v]).filter(Boolean))].slice(0, 3);
-      const where = [x.ranks?.bigfile && `빅파일 ${x.ranks.bigfile}위`, x.ranks?.ondisk && `온디스크 ${x.ranks.ondisk}위`].filter(Boolean).join(' · ');
-      return { src: 'cm', type: 'comic', id: al.id ? 'al' + al.id : 'k' + i, title: x.title, year: '', img: safeUrl(al.img) || '', big: safeUrl(al.img) || '', genres: g, alId: al.id || null,
-        vols: x.vols || '', end: !!x.end, cmGenre: x.genre || '', country: al.country || '', where: [], poster: true,
-        overview: [where, x.vols, x.end ? '완결' : '', g.join('·') || (x.genre && !/기타/.test(x.genre) ? x.genre : '')].filter(Boolean).join(' · ') };
-    });
-  },
+  'comic:ondisk'() { return comicSite('ondisk'); },
+  'comic:bigfile'() { return comicSite('bigfile'); },
   async games() { return ((await rawg(`/games?dates=${ymdOff(6)},${ymdOff(0)}&ordering=-added&page_size=20`)).results || []).filter(x => x.background_image).map(rawgItem); },
   async steamTop() { return (await fnCall('steam')).mostPlayed.slice(0, 20).map(steamItem); },
   async steamSell() { const d = await fnCall('steam'); return d.topSellers.slice(0, 20).map(x => ({ ...steamItem(x), overview: '스팀 한국 스토어 최고 판매' })); },
@@ -1111,6 +1103,57 @@ const LOADERS = {
       .map(g => ({ src: 'gp', type: 'game', id: g.id, title: g.title.replace(/[™®]/g, '').replace(/\s*(?:for windows(?: 10)?|\((?:pc|windows)\))\s*$/i, ''), year: g.released.slice(0, 4), img: g.img, big: g.img, overview: [g.pc && 'PC', g.console && '콘솔'].filter(Boolean).join(' · '), genres: [], where: ['gamepass'], poster: true }));
   },
 };
+/* ---------- 만화 단행본 인기 (웹하드 순위의 제목만 + 카카오 책 검색으로 표지·출판사) ---------- */
+const KB_LS = 'jjam-kb1';
+let kbCache = (() => { try { return JSON.parse(localStorage.getItem(KB_LS) || '{}'); } catch (e) { return {}; } })();
+const kbSave = () => { try { const now = Date.now(); for (const [k, v] of Object.entries(kbCache)) if (now - v.t > 30 * 864e5) delete kbCache[k]; localStorage.setItem(KB_LS, JSON.stringify(kbCache)); } catch (e) { } };
+const cmK = s => (s || '').toLowerCase().replace(/[^0-9a-z가-힣ぁ-んァ-ン一-龥]/g, '');
+const COMIC_PUB = /대원씨아이|서울미디어코믹스|학산문화사|삼양|시공사|AK커뮤니케이션즈|애니북스|북박스|미우|문학동네|길찾기|에이케이|하이브|디앤씨|대원|코믹|comic/i;
+const NOVEL_HINT = /노벨|노블|소설|novel|L노벨|J노블|S노벨|NT노벨|라이트/i;
+async function kakaoBook(cands) {
+  const key = cands.map(cmK).join('|');
+  const hit = kbCache[key]; if (hit && (hit.v || Date.now() - hit.t < 7 * 864e5)) return hit.v;
+  let best = null;
+  for (const q of cands) {
+    const r = await fetch(`https://dapi.kakao.com/v3/search/book?target=title&size=20&query=${encodeURIComponent(q)}`, { headers: { Authorization: 'KakaoAK ' + settings.kakao } });
+    if (r.status === 401 || r.status === 403) throw new Error('카카오 REST 키가 맞지 않아요 (설정 ⚙)');
+    if (!r.ok) throw new Error('카카오 책 검색 ' + r.status);
+    const k = cmK(q);
+    const docs = ((await r.json()).documents || []).map(d => {
+      const base = d.title.replace(/\([^)]*\)/g, ' ').replace(/[\s.]*(?:제?\s*\d+\s*(?:권|부)?|[상중하]|완결|세트|SET)\s*$/gi, '').replace(/\s*(?:\d+\s*)?$/, '').trim();
+      const bk = cmK(base);
+      const ok = bk.length >= 2 && (bk === k || (k.length >= 4 && bk.length >= 4 && (bk.startsWith(k) || k.startsWith(bk))));
+      if (!ok || !d.thumbnail) return null;
+      const novel = NOVEL_HINT.test(d.title + ' ' + d.publisher), comic = COMIC_PUB.test(d.publisher) || /코믹|만화/.test(d.title);
+      const one = /(?:^|\D)0*1\s*(?:권)?\s*(?:\)|$)/.test(d.title.replace(/\s+$/, ''));
+      return { d, sc: (comic ? 3 : 0) - (novel ? 5 : 0) + (one ? 1 : 0) + (bk === k ? 1 : 0) };
+    }).filter(Boolean).sort((a, b) => b.sc - a.sc);
+    if (docs.length && docs[0].sc > -3) {
+      const d = docs[0].d, f = (d.thumbnail.match(/fname=([^&]+)/) || [])[1];
+      const big = f ? decodeURIComponent(f).replace(/^http:/, 'https:') : d.thumbnail;
+      best = { title: d.title.replace(/\s*\d+\s*(?:권)?\s*$/, '').trim(), img: d.thumbnail, big, pub: d.publisher || '', auth: (d.authors || []).join(', '), isbn: (d.isbn || '').split(' ').pop(), url: d.url || '' };
+      break;
+    }
+  }
+  kbCache[key] = { t: Date.now(), v: best };
+  return best;
+}
+async function comicSite(site) {
+  if (!settings.kakao) throw new Error('설정(⚙)에서 카카오 REST API 키를 넣으면 표지가 있는 단행본만 골라 보여 드려요');
+  const d = await fnCall('comics&site=' + site);
+  const list = d.list || [], out = new Array(list.length).fill(null);
+  let i = 0, err = null;
+  const work = async () => { while (i < list.length && !err) { const n = i++; try { out[n] = await kakaoBook(list[n].cands || [list[n].title]); } catch (e) { err = e; } } };
+  await Promise.all([work(), work(), work(), work()]);
+  kbSave();
+  if (err && !out.some(Boolean)) throw err;
+  const name = site === 'ondisk' ? '온디스크' : '빅파일', G = { 코메디: '코미디', '액션/공포': '액션', '드라마/순정': '로맨스' };
+  return list.map((x, n) => [x, out[n]]).filter(([, b]) => b).slice(0, 40).map(([x, b], n) => ({
+    src: 'cm', type: 'comic', id: site + (b.isbn || n), title: x.title, year: '', img: b.big || b.img, big: b.big || b.img, genres: G[x.genre] ? [G[x.genre]] : [], kb: b,
+    vols: x.vols || '', end: !!x.end, where: [], poster: true, rank: String(n + 1),
+    overview: [`${name} ${x.rank}위`, b.pub, x.vols, x.end ? '완결' : ''].filter(Boolean).join(' · '),
+  }));
+}
 const SECS = [
   { k: 'nf', g: 'tv', b: '넷플릭스 Top 10', t: '넷플릭스 한국 Top 10', s: '넷플릭스 공식 주간 순위' },
   { k: 'kdrama', g: 'tv', b: '한국 시리즈·예능', t: '한국 시리즈·예능 인기', s: '최근 2년 한국 작품 인기순' },
@@ -1119,7 +1162,8 @@ const SECS = [
   { k: 'trend', g: 'tv', b: '전 세계 화제', t: '이번 주 전 세계 화제', s: 'TMDB 트렌딩' },
   { k: 'krtv', g: 'tv', b: 'OTT 시리즈', t: '국내 OTT 시리즈 인기', s: '국내 OTT에서 볼 수 있는 것 중 전 세계 인기순' },
   { k: 'krmovie', g: 'tv', b: 'OTT 영화', t: '국내 OTT 영화 인기', s: '국내 OTT에서 볼 수 있는 것 중 전 세계 인기순' },
-  { k: 'comicHot', g: 'comic', b: '요즘 뜨는 만화', t: '요즘 뜨는 만화책', s: '빅파일 주간 TOP100 · 온디스크 3일 인기순 합산 · 19금 제외 · 3시간마다 갱신' },
+  { k: 'comic:ondisk', g: 'comic', b: '온디스크', t: '온디스크 만화 인기', s: '3일 인기순 · 단행본만 · 19금 제외 · 표지는 카카오 책 검색' },
+  { k: 'comic:bigfile', g: 'comic', b: '빅파일', t: '빅파일 만화 인기', s: '주간 TOP100 · 단행본만 · 19금 제외 · 표지는 카카오 책 검색' },
   { k: 'gpHot', g: 'game', b: '게임패스 인기작', t: '게임패스로 바로 할 수 있는 인기작', s: '스팀·RAWG 인기 순위 중 게임패스에 있는 것' },
   { k: 'steamTop', g: 'game', b: '스팀 최다 플레이', t: '스팀 최다 플레이', s: '지금 동시접속자 순' },
   { k: 'steamSell', g: 'game', b: '스팀 최고 판매', t: '스팀 최고 판매', s: '스팀 한국 스토어 기준' },
@@ -1273,7 +1317,8 @@ const groups = () => {
     { id: 'apk', g: 'game', b: `모바일 게임${apkNewCount() ? ` <i class="nb">${apkNewCount()}</i>` : ''}`, items: [{ k: 'apk:fit', b: '나한테 맞는 것' }, { k: 'apk:all', b: '전체' }, { k: 'apk:hidden', b: '숨긴 것' }] },
     { id: 'rawg', g: 'game', b: '요즘 뜨는 게임', items: [{ k: 'games', b: '최근 6개월' }] },
     { id: 'tasteG', g: 'game', b: '내 취향', items: [{ k: 'tasteG', b: '비슷한 게임' }] },
-    { id: 'comicHot', g: 'comic', b: '요즘 뜨는 만화', items: [{ k: 'comicHot', b: '요즘 뜨는 만화' }] },
+    { id: 'cmOndisk', g: 'comic', b: '온디스크', items: [{ k: 'comic:ondisk', b: '3일 인기' }] },
+    { id: 'cmBigfile', g: 'comic', b: '빅파일', items: [{ k: 'comic:bigfile', b: '주간 TOP100' }] },
   ];
 };
 const secInfo = k => {
@@ -1431,7 +1476,7 @@ async function addFromDiscover(key, list = 'mine', extra = {}) {
   if (src === 'tmdb') { const g = it.genre_ids, light = g.some(v => LIGHT_TV.includes(v)), heavy = g.some(v => HEAVY_TV.includes(v)); time = type === 'tv' && light ? 1 : 2; energy = light ? 1 : heavy ? 3 : 2; }
   else { const g = it.genres || [], light = g.some(v => LIGHT_G.includes(v)), heavy = g.some(v => HEAVY_G.includes(v)); time = energy = light ? 1 : heavy ? 3 : 2; }
   if (type === 'comic') {
-    const c = { id: newId(), title: it.title, type: 'comic', sub: it.country === 'KR' ? 'webtoon' : 'book', genres: it.genres || [], time: 1, energy: 1, status: 'want', why: it.overview, whyAuto: true, metaAuto: true, prog: '', due: '', img: it.big || it.img || '', ...(it.alId ? { ref: { src: 'anilist', id: it.alId } } : {}), created: Date.now(), list };
+    const c = { id: newId(), title: it.title, type: 'comic', sub: it.country === 'KR' ? 'webtoon' : 'book', genres: it.genres || [], time: 1, energy: 1, status: 'want', why: it.overview, whyAuto: true, metaAuto: true, prog: '', due: '', img: it.big || it.img || '', ...(it.kb?.isbn ? { ref: { src: 'kakao', id: it.kb.isbn } } : {}), created: Date.now(), list };
     Object.assign(c, extra); await put(c); renderDiscover();
     return toast(`"${it.title.slice(0, 18)}" 내 목록에 담았어요`, '보러 가기', () => { location.hash = ''; });
   }

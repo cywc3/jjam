@@ -2,7 +2,7 @@
 //   ?src=gamepass (기본) : 한국 게임패스 게임 ID 목록
 //   ?src=netflix         : 넷플릭스 한국 주간 Top 10 (가장 최근 주)
 //   ?src=steam           : 스팀 최다 플레이 · 최고 판매 (한국 스토어 기준)
-//   ?src=comics          : 요즘 뜨는 만화책 (빅파일 주간 만화 TOP100 + 온디스크 만화 3일 인기순, 19금 제외, 제목만) + AniList 표지·장르
+//   ?src=comics&site=bigfile|ondisk : 요즘 뜨는 만화 단행본 (빅파일 주간 만화 TOP100 / 온디스크 만화 3일 인기순, 19금·웹 연재 제외, 제목만)
 //   ?src=play&pkgs=a,b  : 플레이스토어 앱 이름·아이콘·카테고리 (한 번에 60개까지)
 //   ?src=appsearch&q=   : 앱스토어 검색(아이콘·장르) — 모바일 게임 표지 찾기
 //   ?src=kino&ch=<채널>  : 키노라이츠 랭킹 상위 30 (kino=전체, boxoffice, netflix, tving, coupangplay, wavve, disneyplus, watcha)
@@ -263,59 +263,51 @@ function cmMeta(raw: string) {
   const range = r.match(/0*(\d+)\s*[-~]\s*0*(\d+)(?:[.-]\d+)?\s*(권|화)?/);
   return { vols: range ? `${+range[1]}~${+range[2]}${range[3] || (+range[2] > 60 ? '화' : '권')}` : '', end: /완결|\(완\)|완◆|단권|단편/.test(r) && !/미완/.test(r) };
 }
-async function comics() {
-  return cached('comics1', 3 * 36e5, async () => {
-    const rows: { src: string; rank: number; raw: string; genre?: string }[] = [], errs: string[] = [];
-    try {
-      const r = await fetch('https://www.bigfile.co.kr/content/top100.php?ct_id=0009&gubun=21', { headers: CM_UA });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
+// 단행본만: "1~72화" 같은 웹 연재·단편·몇 쪽짜리는 빼고, 권·소장·E북이 붙었거나 60권 이하로 묶인 것
+function cmBook(raw: string) {
+  const r = cmUnesc(raw);
+  if (/\d\s*화|단편|\d+\s*p\b|\[\d+\s*p\]|웹판|직번|AI번/i.test(r)) return false;
+  if (/\d\s*권|소장|E북|e북|단행본|애장판|완전판|신장판/.test(r)) return true;
+  const m = r.match(/\d+\s*[-~]\s*0*(\d+)/); return !!m && +m[1] <= 60;
+}
+// 검색에 쓸 후보 이름: 정리한 제목, "소개. 제목"이면 뒤쪽, "제목~부제"면 앞쪽
+function cmCands(t: string) {
+  const c = [t]; const d = t.lastIndexOf('. '); if (d > 0) { c.push(t.slice(d + 2)); c.push(t.slice(0, d)); }
+  const w = t.indexOf('~'); if (w > 3) c.push(t.slice(0, w)); const sp = t.split(' - ')[0]; if (sp !== t) c.push(sp);
+  return [...new Set(c.map(x => x.trim()).filter(x => cmKey(x).length >= 2))].slice(0, 3);
+}
+async function comics(site: string) {
+  if (site !== 'bigfile' && site !== 'ondisk') throw new Error('site=bigfile|ondisk');
+  return cached('comics2:' + site, 3 * 36e5, async () => {
+    const rows: { rank: number; raw: string; genre?: string }[] = [];
+    if (site === 'bigfile') {
+      // PC 화면으로 받아야 순위표가 나옴 (휴대폰처럼 접속하면 모바일 페이지로 넘어감)
+      const r = await fetch('https://www.bigfile.co.kr/content/top100.php?ct_id=0009&gubun=21', { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', 'Accept-Language': 'ko-KR,ko;q=0.9', Accept: 'text/html' }, redirect: 'follow' });
+      if (!r.ok) throw new Error('빅파일 HTTP ' + r.status);
       const h = new TextDecoder('euc-kr').decode(await r.arrayBuffer());
       const seen = new Set<string>();
-      for (const m of h.matchAll(/upload_info\.php\?co_id=(\d+)[^"]*"[^>]*?title\s*=\s*"([^"]+)"/g)) {
-        if (seen.has(m[1])) continue; seen.add(m[1]);
-        rows.push({ src: 'bigfile', rank: seen.size, raw: m[2] });
-      }
-      if (!seen.size) throw new Error('목록 없음');
-    } catch (e) { errs.push('빅파일: ' + String(e)); }
-    try {
+      for (const m of h.matchAll(/upload_info\.php\?co_id=(\d+)[^"]*"[^>]*?title\s*=\s*"([^"]+)"/g)) { if (seen.has(m[1])) continue; seen.add(m[1]); rows.push({ rank: seen.size, raw: m[2] }); }
+      if (!rows.length) throw new Error(`빅파일 순위표를 못 읽었어요 (${r.url.slice(0, 60)}, ${h.length}자)`);
+    } else {
+      const seen = new Set<string>();
       for (let p = 1; p <= 3; p++) {
-        const r = await fetch(`https://new.ondisk.co.kr/api/contents?cate=CTN&sort=3day_rank&page=${p}`, { headers: { ...CM_UA, Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', Referer: 'https://new.ondisk.co.kr/contents?cate=CTN' } });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        const list = (await r.json())?.data?.contents || [];
-        list.forEach((x: any, i: number) => {
-          if (x.is_adult === 'Y' || /19|성인|BL/i.test(x.sub_cate_name || '')) return;
-          rows.push({ src: 'ondisk', rank: (p - 1) * 20 + i + 1, raw: String(x.title || ''), genre: x.sub_cate_name || '' });
-        });
+        const r = await fetch(`https://new.ondisk.co.kr/api/contents?cate=CTN&sort=3day_rank&page=${p}&per_page=60`, { headers: { ...CM_UA, Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', Referer: 'https://new.ondisk.co.kr/contents?cate=CTN' } });
+        if (!r.ok) throw new Error('온디스크 HTTP ' + r.status);
+        for (const x of (await r.json())?.data?.contents || []) {
+          if (seen.has(String(x.idx))) continue; seen.add(String(x.idx));
+          if (x.is_adult === 'Y' || /19|성인|BL/i.test(x.sub_cate_name || '')) continue;
+          rows.push({ rank: seen.size, raw: String(x.title || ''), genre: x.sub_cate_name || '' });
+        }
       }
-    } catch (e) { errs.push('온디스크: ' + String(e)); }
-    // 같은 작품끼리 묶고 점수: 순위가 높을수록, 두 곳 모두에 있으면 더
+    }
     const pool = new Map<string, any>();
     for (const x of rows) {
-      if (CM_ADULT.test(x.raw)) continue;
-      const title = cmClean(x.raw); const k = cmKey(title);
-      if (k.length < 2) continue;
-      const sc = (101 - Math.min(100, x.rank)) / 100;
-      const cur = pool.get(k), meta = cmMeta(x.raw);
-      if (cur) {
-        cur.score += cur.ranks[x.src] ? sc * 0.3 : sc + 0.5;
-        if (!cur.ranks[x.src] || x.rank < cur.ranks[x.src]) cur.ranks[x.src] = x.rank;
-        if (!cur.vols && meta.vols) cur.vols = meta.vols; cur.end ||= meta.end; if (!cur.genre && x.genre) cur.genre = x.genre;
-      } else pool.set(k, { title, raw: cmUnesc(x.raw), score: sc, ranks: { [x.src]: x.rank }, genre: x.genre || '', ...meta });
+      if (CM_ADULT.test(x.raw) || !cmBook(x.raw)) continue;
+      const title = cmClean(x.raw), k = cmKey(title);
+      if (k.length < 2 || pool.has(k)) continue;
+      pool.set(k, { title, cands: cmCands(title), raw: cmUnesc(x.raw), rank: x.rank, genre: x.genre || '', ...cmMeta(x.raw) });
     }
-    const list = [...pool.values()].sort((a, b) => b.score - a.score).slice(0, 48);
-    // AniList 에서 표지·장르 (한글 이름이 맞을 때만)
-    try {
-      const q = 'query{' + list.map((x, i) => `a${i}:Page(perPage:3){media(search:${JSON.stringify(x.title)},type:MANGA,isAdult:false,sort:[SEARCH_MATCH]){id title{native romaji} synonyms countryOfOrigin genres status volumes coverImage{large}}}`).join(' ') + '}';
-      const r = await fetch('https://graphql.anilist.co', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ query: q }) });
-      const d = (await r.json())?.data || {};
-      list.forEach((x, i) => {
-        const k = cmKey(x.title);
-        const m = (d['a' + i]?.media || []).find((m: any) => [m.title?.native, m.title?.romaji, ...(m.synonyms || [])].some((n: string) => { const nk = cmKey(n || ''); return nk.length >= 2 && (nk === k || (k.length >= 4 && (nk.includes(k) || k.includes(nk)))); }));
-        if (m) { x.al = { id: m.id, img: m.coverImage?.large || '', genres: m.genres || [], country: m.countryOfOrigin, status: m.status, volumes: m.volumes }; }
-      });
-    } catch (e) { errs.push('AniList: ' + String(e)); }
-    if (!list.length) throw new Error(errs.join(' / ') || '만화 순위를 못 가져왔어요');
-    return { at: Date.now(), errs, list };
+    return { at: Date.now(), site, list: [...pool.values()].slice(0, 80) };
   });
 }
 
@@ -325,7 +317,7 @@ Deno.serve(async (req) => {
   try {
     if (src === 'netflix') return json(await netflix(), 200, 43200);
     if (src === 'steam') return json(await steam());
-    if (src === 'comics') return json(await comics(), 200, 10800);
+    if (src === 'comics') return json(await comics(u.searchParams.get('site') || ''), 200, 10800);
     if (src === 'play') return json(await play((u.searchParams.get('pkgs') || '').split(',')), 200, 86400);
     if (src === 'appsearch') return json(await appSearch(u.searchParams.get('q') || ''), 200, 86400);
     if (src === 'kino') return json(await kino(u.searchParams.get('ch') || 'kino'));
