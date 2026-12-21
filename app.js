@@ -1074,7 +1074,14 @@ const LOADERS = {
     return out.sort((a, b) => b.sc - a.sc).slice(0, 24).map(v => v.it);
   },
   'comic:ondisk'() { return comicSite('ondisk'); },
-  'comic:ondiskBest'() { return comicSite('ondisk', 'best'); },
+  async 'comic:ondiskBest'() {
+    const d = await fnCall('comics&mode=classic');
+    return (d.list || []).map((x, n) => {
+      const g = [...new Set((x.al.genres || []).map(v => AL_G[v]).filter(Boolean))].slice(0, 3);
+      return { src: 'cm', type: 'comic', id: 'al' + x.al.id, alId: x.al.id, title: x.title, year: '', img: safeUrl(x.al.img) || '', big: safeUrl(x.al.img) || '', genres: g, vols: x.vols, end: true, where: [], poster: true, rank: String(n + 1),
+        overview: [`평점 ${x.al.score}`, x.vols, '완결', g.join('·'), `온디스크 ${x.hits}개`].filter(Boolean).join(' · ') };
+    });
+  },
   'comic:bigfile'() { return comicSite('bigfile'); },
   async games() { return ((await rawg(`/games?dates=${ymdOff(6)},${ymdOff(0)}&ordering=-added&page_size=20`)).results || []).filter(x => x.background_image).map(rawgItem); },
   async steamTop() { return (await fnCall('steam')).mostPlayed.slice(0, 20).map(steamItem); },
@@ -1176,7 +1183,7 @@ const SECS = [
   { k: 'trend', g: 'tv', b: '전 세계 화제', t: '이번 주 전 세계 화제', s: 'TMDB 트렌딩' },
   { k: 'krtv', g: 'tv', b: 'OTT 시리즈', t: '국내 OTT 시리즈 인기', s: '국내 OTT에서 볼 수 있는 것 중 전 세계 인기순' },
   { k: 'krmovie', g: 'tv', b: 'OTT 영화', t: '국내 OTT 영화 인기', s: '국내 OTT에서 볼 수 있는 것 중 전 세계 인기순' },
-  { k: 'comic:ondiskBest', g: 'comic', b: '완결 명작', t: '온디스크 완결 명작', s: '최근 인기·댓글 많은 것 중 완결된 5권 이상 단행본 · 오래 연재된 순 · 19금 제외' },
+  { k: 'comic:ondiskBest', g: 'comic', b: '완결 명작', t: '완결 명작 · 온디스크에 있는 것', s: 'AniList 평점 75점 이상 완결 일본 만화 중 온디스크에 단행본이 올라와 있는 것 · 평점순 · 하루 한 번 갱신' },
   { k: 'comic:ondisk', g: 'comic', b: '온디스크', t: '온디스크 만화 인기', s: '3일 인기순 · 단행본만 · 19금 제외 · 표지는 카카오 책 검색' },
   { k: 'comic:bigfile', g: 'comic', b: '빅파일', t: '빅파일 만화 인기', s: '주간 TOP100 · 단행본만 · 19금 제외 · 표지는 카카오 책 검색' },
   { k: 'gpHot', g: 'game', b: '게임패스 인기작', t: '게임패스로 바로 할 수 있는 인기작', s: '스팀·RAWG 인기 순위 중 게임패스에 있는 것' },
@@ -1491,7 +1498,7 @@ async function addFromDiscover(key, list = 'mine', extra = {}) {
   if (src === 'tmdb') { const g = it.genre_ids, light = g.some(v => LIGHT_TV.includes(v)), heavy = g.some(v => HEAVY_TV.includes(v)); time = type === 'tv' && light ? 1 : 2; energy = light ? 1 : heavy ? 3 : 2; }
   else { const g = it.genres || [], light = g.some(v => LIGHT_G.includes(v)), heavy = g.some(v => HEAVY_G.includes(v)); time = energy = light ? 1 : heavy ? 3 : 2; }
   if (type === 'comic') {
-    const c = { id: newId(), title: it.title, type: 'comic', sub: it.country === 'KR' ? 'webtoon' : 'book', genres: it.genres || [], time: 1, energy: 1, status: 'want', why: it.overview, whyAuto: true, metaAuto: true, prog: '', due: '', img: it.big || it.img || '', ...(it.kb?.isbn ? { ref: { src: 'kakao', id: it.kb.isbn } } : {}), created: Date.now(), list };
+    const c = { id: newId(), title: it.title, type: 'comic', sub: it.country === 'KR' ? 'webtoon' : 'book', genres: it.genres || [], time: 1, energy: 1, status: 'want', why: it.overview, whyAuto: true, metaAuto: true, prog: '', due: '', img: it.big || it.img || '', ...(it.kb?.isbn ? { ref: { src: 'kakao', id: it.kb.isbn } } : it.alId ? { ref: { src: 'anilist', id: it.alId } } : {}), created: Date.now(), list };
     Object.assign(c, extra); await put(c); renderDiscover();
     return toast(`"${it.title.slice(0, 18)}" 내 목록에 담았어요`, '보러 가기', () => { location.hash = ''; });
   }

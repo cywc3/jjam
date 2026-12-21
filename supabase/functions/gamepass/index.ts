@@ -2,6 +2,7 @@
 //   ?src=gamepass (기본) : 한국 게임패스 게임 ID 목록
 //   ?src=netflix         : 넷플릭스 한국 주간 Top 10 (가장 최근 주)
 //   ?src=steam           : 스팀 최다 플레이 · 최고 판매 (한국 스토어 기준)
+//   ?src=comics&mode=classic : 완결 명작(AniList 평점 75+ 일본 만화) 중 온디스크에 단행본이 있는 것 (하루 보관)
 //   ?src=comics&site=bigfile|ondisk : 요즘 뜨는 만화 단행본 (빅파일 주간 만화 TOP100 / 온디스크 만화 3일 인기순, 19금·웹 연재 제외, 제목만)
 //   ?src=play&pkgs=a,b  : 플레이스토어 앱 이름·아이콘·카테고리 (한 번에 60개까지)
 //   ?src=appsearch&q=   : 앱스토어 검색(아이콘·장르) — 모바일 게임 표지 찾기
@@ -324,12 +325,65 @@ async function comics(site: string, mode = '') {
   });
 }
 
+
+/* 완결 명작 → 온디스크에 있는 것: AniList 완결 일본 만화(평점·인기 상위) + 위키데이터 한국어 이름 → 온디스크 만화 검색으로 단행본이 있는지 확인 */
+async function alClassics() {
+  const q = `query($p:Int,$s:[MediaSort]){Page(page:$p,perPage:50){media(type:MANGA,format_in:[MANGA],status:FINISHED,isAdult:false,countryOfOrigin:"JP",sort:$s,popularity_greater:4000){id idMal title{native romaji} synonyms averageScore popularity volumes genres coverImage{large}}}}`;
+  const all = new Map<number, any>();
+  for (const [s, n] of [['SCORE_DESC', 4], ['POPULARITY_DESC', 3]] as const) for (let p = 1; p <= n; p++) {
+    const r = await fetch('https://graphql.anilist.co', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ query: q, variables: { p, s: [s] } }) });
+    if (!r.ok) throw new Error('AniList ' + r.status);
+    for (const m of (await r.json())?.data?.Page?.media || []) all.set(m.id, m);
+  }
+  const list = [...all.values()].filter(m => (m.averageScore || 0) >= 75);
+  // 위키데이터: MyAnimeList 번호로 한국어 이름
+  const ko: Record<string, string[]> = {};
+  try {
+    const ids = list.map(m => m.idMal).filter(Boolean);
+    for (let i = 0; i < ids.length; i += 150) {
+      const sparql = `SELECT ?mal ?ko WHERE { VALUES ?mal { ${ids.slice(i, i + 150).map(x => `"${x}"`).join(' ')} } ?w wdt:P4087 ?mal . ?w rdfs:label ?ko FILTER(lang(?ko)="ko") }`;
+      const r = await fetch('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(sparql), { headers: { Accept: 'application/sparql-results+json', 'User-Agent': 'jjam-personal-app/1.0 (github.com/cywc3/jjam)' } });
+      if (r.ok) for (const b of (await r.json()).results.bindings) (ko[b.mal.value] ||= []).push(b.ko.value);
+    }
+  } catch (_) { }
+  return list.map(m => {
+    const names = [...(ko[m.idMal] || []), ...[m.title.native, ...(m.synonyms || [])].filter((x: string) => /[가-힣]/.test(x || ''))]
+      .map((x: string) => x.replace(/[【】]/g, '').replace(/\s*\([^)]*\)\s*$/, '').trim()).filter((x: string) => cmKey(x).length >= 2);
+    return { m, names: [...new Set(names)].slice(0, 3) };
+  }).filter(x => x.names.length);
+}
+async function ondiskHas(names: string[]) {
+  for (const n of names) {
+    const r = await fetch(`https://new.ondisk.co.kr/api/contents?cate=CTN&search_type=title&search=${encodeURIComponent(n)}&per_page=40`, { headers: { ...CM_UA, Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', Referer: 'https://new.ondisk.co.kr/contents?cate=CTN' } });
+    if (!r.ok) continue;
+    const k = cmKey(n);
+    const hits = ((await r.json())?.data?.contents || []).filter((x: any) => x.is_adult !== 'Y' && !/19|BL/.test(x.sub_cate_name || '') && cmBook(String(x.title || '')) && (() => { const t = cmKey(cmClean(String(x.title))); return t === k || (k.length >= 3 && t.startsWith(k)) || (k.length >= 4 && t.includes(k)); })());
+    if (hits.length) return { n, hits: hits.length, raw: cmUnesc(String(hits[0].title)), vols: cmMeta(String(hits[0].title)).vols };
+  }
+  return null;
+}
+async function comicClassics() {
+  return cached('cmclassic1', 24 * 36e5, async () => {
+    const works = (await alClassics()).sort((a, b) => (b.m.averageScore - a.m.averageScore) || (b.m.popularity - a.m.popularity)).slice(0, 220);
+    const res: any[] = new Array(works.length).fill(null);
+    let i = 0;
+    const worker = async () => { while (i < works.length) { const n = i++; try { res[n] = await ondiskHas(works[n].names); } catch (_) { } } };
+    await Promise.all([worker(), worker(), worker(), worker(), worker()]);
+    const list = works.map((w, n) => [w, res[n]] as const).filter(([, h]) => h).map(([w, h], n) => ({
+      title: w.names[0], al: { id: w.m.id, img: w.m.coverImage?.large || '', genres: w.m.genres || [], score: w.m.averageScore, pop: w.m.popularity, volumes: w.m.volumes },
+      rank: n + 1, vols: h!.vols || (w.m.volumes ? `1~${w.m.volumes}권` : ''), end: true, hits: h!.hits, raw: h!.raw,
+    }));
+    return { at: Date.now(), site: 'ondisk', mode: 'classic', checked: works.length, list };
+  });
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   const u = new URL(req.url), src = u.searchParams.get('src') || 'gamepass';
   try {
     if (src === 'netflix') return json(await netflix(), 200, 43200);
     if (src === 'steam') return json(await steam());
+    if (src === 'comics' && u.searchParams.get('mode') === 'classic') return json(await comicClassics(), 200, 43200);
     if (src === 'comics') return json(await comics(u.searchParams.get('site') || '', u.searchParams.get('mode') || ''), 200, 10800);
     if (src === 'play') return json(await play((u.searchParams.get('pkgs') || '').split(',')), 200, 86400);
     if (src === 'appsearch') return json(await appSearch(u.searchParams.get('q') || ''), 200, 86400);
