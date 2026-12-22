@@ -1123,7 +1123,7 @@ const LOADERS = {
   },
 };
 /* ---------- 만화 단행본 인기 (웹하드 순위의 제목만 + 카카오 책 검색으로 표지·출판사) ---------- */
-const KB_LS = 'jjam-kb1';
+const KB_LS = 'jjam-kb2'; try { localStorage.removeItem('jjam-kb1'); } catch (e) { }
 let kbCache = (() => { try { return JSON.parse(localStorage.getItem(KB_LS) || '{}'); } catch (e) { return {}; } })();
 const kbSave = () => { try { const now = Date.now(); for (const [k, v] of Object.entries(kbCache)) if (now - v.t > 30 * 864e5) delete kbCache[k]; localStorage.setItem(KB_LS, JSON.stringify(kbCache)); } catch (e) { } };
 const cmK = s => (s || '').toLowerCase().replace(/[^0-9a-z가-힣ぁ-んァ-ン一-龥]/g, '');
@@ -1141,7 +1141,8 @@ async function kakaoBook(cands) {
     if (!r.ok) return undefined;
     const k = cmK(q);
     const docs = ((await r.json()).documents || []).map(d => {
-      const base = d.title.replace(/\([^)]*\)/g, ' ').replace(/[\s.]*(?:제?\s*\d+\s*(?:권|부)?|[상중하]|완결|세트|SET)\s*$/gi, '').replace(/\s*(?:\d+\s*)?$/, '').trim();
+      // 끝의 권 번호만 뗌 ("제 3권"의 '제'는 띄어 쓴 경우만 — "우주형제 1"이 "우주형"이 되지 않게)
+      const base = d.title.replace(/\([^)]*\)/g, ' ').replace(/\s+(?:제\s*)?\d+(?:\.\d+)?\s*(?:권|부)?\s*$/, '').replace(/\s+(?:[상중하]권?|완결|세트|SET)\s*$/i, '').trim();
       const bk = cmK(base);
       const ok = bk.length >= 2 && (bk === k || (k.length >= 4 && bk.length >= 4 && (bk.startsWith(k) || k.startsWith(bk))));
       if (!ok || !d.thumbnail) return null;
@@ -1875,6 +1876,33 @@ async function comicCover(id) { // 권 수·첫 장 표지 (백그라운드)
     if (cur && vols && vols !== cur.vols) await patch(id, { vols });
     if (d.cover && !items.get(id)?.img) { const b = await (await fetch(d.cover)).blob(); await setImage(id, new File([b], 'cover.jpg', { type: 'image/jpeg' }), null, true); }
   } catch (e) { }
+  if (!items.get(id)?.img) await comicCoverOnline(id); // 압축 파일에서 못 꺼냈으면(rar·7z, 첫 장이 이미지가 아님 등) 책 검색으로
+}
+/* 표지 없는 만화책: 카카오 책 검색(국내판) → 없으면 AniList. "SF 액션 스페이프 브라더 우주형제"처럼 앞에 설명이 붙은 이름은
+   앞 단어를 하나씩 떼어 가며 찾고, 그렇게 찾았으면 제목도 찾은 이름으로 (원래 이름은 origTitle 에 남김). 실패하면 일주일 뒤 다시 */
+async function comicCoverOnline(id) {
+  const it = items.get(id); if (!it || it.img || it.type !== 'comic') return false;
+  if (it.coverTry && Date.now() - it.coverTry < 7 * 864e5) return false;
+  const base = (it.title || '').replace(/[\[(【][^\])】]*[\])】]/g, ' ').replace(/\s+/g, ' ').trim();
+  const words = base.split(' ').filter(Boolean), cands = [base, (it.title || '').split(/\s+-\s+/)[0].trim()];
+  for (let i = 1; i < words.length && cands.length < 6; i++) cands.push(words.slice(i).join(' '));
+  const uniq = [...new Set(cands.filter(c => ckey(c).length >= 2))];
+  let hit = null, used = '';
+  if (settings.kakao) for (const c of uniq) { try { const b = await kakaoBook([c]); if (b) { hit = { img: b.big || b.img, name: b.title }; used = c; break; } } catch (e) { break; } }
+  if (!hit) for (const c of uniq.slice(0, 3)) { try { const r = (await searchComic(c, 'book')).find(m => ckSame(ckey(m.name), ckey(c))); if (r) { hit = { img: r.img, name: r.name, ref: r.ref }; used = c; break; } } catch (e) { break; } }
+  kbSave();
+  if (!hit) { await patch(id, { coverTry: Date.now() }); return false; }
+  const ch = { img: hit.img, coverTry: Date.now() };
+  if (used !== uniq[0] && hit.name && ckSame(ckey(hit.name), ckey(used))) { ch.title = hit.name.replace(/\s*\d+\s*권?\s*$/, '').trim(); if (!it.origTitle) ch.origTitle = it.title; }
+  if (hit.ref && !it.ref) ch.ref = hit.ref;
+  await patch(id, ch);
+  return true;
+}
+let coverSweep = false;
+async function fillComicCovers() {
+  if (coverSweep) return; coverSweep = true;
+  try { for (const it of [...items.values()].filter(i => i.type === 'comic' && !i.img && i.status !== 'done')) await comicCoverOnline(it.id); }
+  finally { coverSweep = false; }
 }
 async function addComic(g, k = 0) {
   const id = newId();
@@ -2190,7 +2218,7 @@ async function start() {
   await Promise.all([loadAll(), loadSettings()]); subscribe(); loadAir(); loadPoe(); setTimeout(findOtt, 3000);
   startOut(sb, user, toast);
   if (location.hash === '#import') { location.hash = ''; await takeShared(); }
-  if (APP) { window.jjamTakeShared = () => { const t = APP.takeShared(); if (t) { route(); sharedIn(t); return true; } return false; }; if (!window.jjamTakeShared()) setTimeout(() => { syncInstalled(); setTimeout(() => syncComics().catch(() => { }).then(nookProgress), 1500); }, 1200); document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => Promise.resolve(loadingP).catch(() => { }).then(() => { syncInstalled(); syncComics().catch(() => { }).then(nookProgress); }), 0); }); /* 목록을 다시 받은 뒤에 맞춤 (동시에 하면 바꾼 게 덮어써짐) */ }
+  if (APP) { window.jjamTakeShared = () => { const t = APP.takeShared(); if (t) { route(); sharedIn(t); return true; } return false; }; if (!window.jjamTakeShared()) setTimeout(() => { syncInstalled(); setTimeout(() => syncComics().catch(() => { }).then(nookProgress).then(fillComicCovers), 1500); }, 1200); document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => Promise.resolve(loadingP).catch(() => { }).then(() => { syncInstalled(); syncComics().catch(() => { }).then(nookProgress); }), 0); }); /* 목록을 다시 받은 뒤에 맞춤 (동시에 하면 바꾼 게 덮어써짐) */ }
   // 공유 메뉴로 들어온 텍스트 (GET: ./?title=&text=&url=)
   const sp = new URLSearchParams(location.search);
   if (sp.has('text') || sp.has('title')) { const t = [sp.get('title'), sp.get('text'), sp.get('url')].filter(Boolean).join('\n'); history.replaceState(null, '', location.pathname); if (t) { route(); sharedIn(t); } }
