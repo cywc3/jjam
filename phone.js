@@ -1,6 +1,6 @@
 // 폰으로 짬 나면 — 휴대폰만 있을 때 바로 시작할 것 추천 + 바로가기 + 물어볼 것
 // 목록은 따로 두지 않고 '짬 나면'의 폰 게임·만화책을 그대로 씀. 여기 저장하는 건 바로가기·물어볼 것·사용 기록뿐
-import { attribute, mergeSessions, recommend, usual, BROWSER, NOOK, CLAUDE, DAY, MIN } from './phone-rank.js';
+import { attribute, mergeSessions, recommend, usual, BROWSER, FIREFOX, NOOK, CLAUDE, DAY, MIN } from './phone-rank.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -47,9 +47,13 @@ async function loadAll() {
   seedQuicks(); saveCache();
 }
 function seedQuicks() { // 처음 한 번만: aagag, 클로드
-  const m = 'meta-' + uid(); if (rows.has(m)) return;
-  put({ id: m, cat: 'meta' });
-  put({ id: 'quick-aagag-' + uid(), cat: 'quick', title: 'aagag', url: 'https://aagag.com/', at: 1 });
+  const m = 'meta-' + uid(), old = rows.get(m), ag = 'quick-aagag-' + uid();
+  if (old) { // aagag는 파이어폭스로 (광고 차단 확장, 사용 시간 정확히 기록) — 한 번만 바꾸고 이후엔 고른 대로
+    if ((old.v || 1) < 2) { const q = rows.get(ag); if (q?.url && !q.br) put({ ...q, br: 'firefox' }); put({ ...old, v: 2 }); }
+    return;
+  }
+  put({ id: m, cat: 'meta', v: 2 });
+  put({ id: ag, cat: 'quick', title: 'aagag', url: 'https://aagag.com/', br: 'firefox', at: 1 });
   put({ id: 'quick-claude-' + uid(), cat: 'quick', title: '클로드', pkg: CLAUDE, at: 2 });
 }
 const of = cat => [...rows.values()].filter(r => r.cat === cat);
@@ -62,7 +66,11 @@ const dayId = t => { const d = new Date(t); return `log-${uid()}-${d.getFullYear
 /* ---------- 사용 기록 ---------- */
 const ctx = () => { try { return H.APP?.ctx?.() || ''; } catch (e) { return ''; } };
 const isClaudeUrl = u => /^https:\/\/claude\.ai\//.test(u || '');
-const quickPkg = q => q.url ? (isClaudeUrl(q.url) ? CLAUDE : BROWSER) : q.pkg;
+// 파이어폭스가 깔려 있나 (앱에서만 알 수 있음, 앱이 아니면 깔렸다고 봄 → 없으면 기본 브라우저로 열림)
+let ffOk = null;
+const hasFF = () => { if (!H.APP) return true; if (ffOk === null) { try { ffOk = JSON.parse(H.APP.installedApps() || '[]').some(a => a.pkg === FIREFOX); } catch (e) { ffOk = false; } } return ffOk; };
+const webPkg = q => q.br === 'firefox' && hasFF() ? FIREFOX : BROWSER;
+const quickPkg = q => q.url ? (isClaudeUrl(q.url) ? CLAUDE : webPkg(q)) : q.pkg;
 function noteOpen(k, pkg) { ls.set('jjam-ph-opens', [...ls.get('jjam-ph-opens', []).filter(o => Date.now() - o.at < 8 * DAY), { k, pkg, at: Date.now() }].slice(-300)); noteCtx(); }
 function noteCtx() { if (H.APP?.ctx) ls.set('jjam-ph-ctx', [...ls.get('jjam-ph-ctx', []).filter(o => Date.now() - o.at < 8 * DAY), { at: Date.now(), c: ctx() }].slice(-300)); }
 let busy = false;
@@ -72,9 +80,11 @@ async function syncLog() {
   try {
     const whole = new Map([[NOOK, 'nook']]);
     for (const q of quicks()) if (!q.url && q.pkg) whole.set(q.pkg, q.id);
+    // 파이어폭스로 여는 바로가기가 하나뿐이면 파이어폭스 전체를 그걸로 침 (짬 나면에서 안 열어도 기록됨)
+    const ff = quicks().filter(q => q.url && q.br === 'firefox'); if (ff.length === 1 && !whole.has(FIREFOX)) whole.set(FIREFOX, ff[0].id);
     for (const i of H.items.values()) if (i.pkg && /^[\w.]+$/.test(i.pkg)) whole.set(i.pkg, i.id);
     const now = Date.now(), since = Math.max(now - 7 * DAY, ls.get('jjam-ph-sync', 0) - DAY / 2);
-    let raw; try { raw = JSON.parse(H.APP.sessions(JSON.stringify([...new Set([...whole.keys(), BROWSER, CLAUDE])]), String(since))); } catch (e) { return; }
+    let raw; try { raw = JSON.parse(H.APP.sessions(JSON.stringify([...new Set([...whole.keys(), BROWSER, FIREFOX, CLAUDE])]), String(since))); } catch (e) { return; }
     let prog = []; try { prog = JSON.parse(H.APP.comicProgress?.() || '[]'); } catch (e) { }
     const byPath = new Map(); for (const i of H.items.values()) if (i.type === 'comic') for (const p of H.filesOf(i)) byPath.set(p, i.id);
     const books = prog.filter(r => r.at && byPath.has(r.path)).map(r => ({ k: byPath.get(r.path), at: r.at }));
@@ -90,11 +100,11 @@ async function syncLog() {
 
 /* ---------- 열기 ---------- */
 const go = url => { if (H.APP) H.APP.openExternal(url); else location.href = url; };
-function openWeb(u) {
+function openWeb(u, pkg = BROWSER) {
   u = safeUrl(u); if (!u) return H.toast('주소가 이상해요');
   if (!H.isAndroid) return window.open(u, '_blank', 'noopener');
   if (isClaudeUrl(u)) return H.APP ? H.APP.openExternal(u) : window.open(u, '_blank', 'noopener');
-  go(`intent://${u.slice(8).split('#')[0]}#Intent;scheme=https;action=android.intent.action.VIEW;package=${BROWSER};S.browser_fallback_url=${encodeURIComponent(u)};end`);
+  go(`intent://${u.slice(8).split('#')[0]}#Intent;scheme=https;action=android.intent.action.VIEW;package=${pkg};S.browser_fallback_url=${encodeURIComponent(u)};end`);
 }
 function openApp(pkg) {
   if (pkg === CLAUDE && !H.isAndroid) return window.open('https://claude.ai/', '_blank', 'noopener');
@@ -102,7 +112,7 @@ function openApp(pkg) {
   if (!H.APP) { location.href = H.launchUrl(pkg); return; }
   if (!H.APP.launch(pkg)) { if (pkg === CLAUDE) openWeb('https://claude.ai/new'); else H.toast('앱을 찾지 못했어요 (지웠나요?)'); }
 }
-function openQuick(q, tab) { noteOpen(q.id, quickPkg(q)); if (tab) openApp(BROWSER); else if (q.url) openWeb(q.url); else openApp(q.pkg); }
+function openQuick(q, tab) { noteOpen(q.id, quickPkg(q)); if (tab) openApp(webPkg(q)); else if (q.url) openWeb(q.url, webPkg(q)); else openApp(q.pkg); }
 async function copy(t) {
   if (H.APP?.copy) { H.APP.copy(t); return true; }
   try { await navigator.clipboard.writeText(t); return true; } catch (e) { }
@@ -187,7 +197,7 @@ function render() {
   if (!started || $('#phone').hidden) return;
   document.querySelectorAll('#phLen .chip').forEach(b => b.setAttribute('aria-pressed', +b.dataset.v === T));
   draw();
-  $('#phQuick').innerHTML = quicks().map(q => `<li><span class="phimg no phsm">${icon(q)}</span><span class="phn"><b>${esc(q.title)}</b><small class="mute">${esc(q.url ? q.url.replace(/^https:\/\/|\/$/g, '') : '앱')}</small></span><span class="pha"><button type="button" class="btn pri" data-phq="${esc(q.id)}">열기</button>${q.url && H.isAndroid && !isClaudeUrl(q.url) ? `<button type="button" class="btn" data-phtab="${esc(q.id)}">보던 탭</button>` : ''}<button type="button" class="btn" data-phedit="${esc(q.id)}" aria-label="${esc(q.title)} 고치기">고치기</button></span></li>`).join('') || '<li class="mute">바로가기가 없어요.</li>';
+  $('#phQuick').innerHTML = quicks().map(q => `<li><span class="phimg no phsm">${icon(q)}</span><span class="phn"><b>${esc(q.title)}</b><small class="mute">${esc(q.url ? q.url.replace(/^https:\/\/|\/$/g, '') + (isClaudeUrl(q.url) ? '' : q.br !== 'firefox' ? ' · 삼성 인터넷' : hasFF() ? ' · 파이어폭스' : ' · 파이어폭스가 없어 삼성 인터넷으로 열려요') : '앱')}</small>${q.br === 'firefox' && !hasFF() ? '<button type="button" class="mini" data-phff>파이어폭스 설치</button>' : ''}</span><span class="pha"><button type="button" class="btn pri" data-phq="${esc(q.id)}">열기</button>${q.url && H.isAndroid && !isClaudeUrl(q.url) ? `<button type="button" class="btn" data-phtab="${esc(q.id)}">보던 탭</button>` : ''}<button type="button" class="btn" data-phedit="${esc(q.id)}" aria-label="${esc(q.title)} 고치기">고치기</button></span></li>`).join('') || '<li class="mute">바로가기가 없어요.</li>';
   const wait = asks(), done = of('ask').filter(a => a.asked).sort((a, b) => b.asked - a.asked);
   $('#phAsks').innerHTML = wait.map(a => `<li><span class="phn">${esc(a.text)}</span><span class="pha"><button type="button" class="btn pri" data-phask="${esc(a.id)}">물어보기</button><button type="button" class="btn" data-phdel="${esc(a.id)}">지우기</button></span></li>`).join('') || '<li class="mute">궁금한 게 떠오르면 적어 두세요. 짬이 날 때 추천에 같이 떠요.</li>';
   $('#phDoneBox').hidden = !done.length; $('#phDoneN').textContent = done.length;
@@ -216,11 +226,11 @@ const fixUrl = u => { u = (u || '').trim(); if (!u) return ''; if (!/^https?:\/\
 function editQuick(q) {
   let apps = []; try { apps = JSON.parse(H.APP?.installedApps() || '[]').sort((a, b) => a.name.localeCompare(b.name, 'ko')); } catch (e) { }
   if (q?.pkg && !apps.some(a => a.pkg === q.pkg)) apps.unshift({ pkg: q.pkg, name: q.title });
-  const d = dialog(q ? '바로가기 고치기' : '바로가기 추가', `<label>이름<input name="title" required maxlength="30" value="${esc(q?.title || '')}"></label><label>사이트 주소<input name="url" inputmode="url" autocapitalize="off" placeholder="예: aagag.com" value="${esc(q?.url || '')}"></label>${apps.length ? `<label>또는 앱<select name="pkg"><option value="">고르지 않음</option>${apps.map(a => `<option value="${esc(a.pkg)}" ${a.pkg === q?.pkg ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>` : ''}${q ? '<button type="button" class="abtn" data-rm>이 바로가기 지우기</button>' : ''}<p class="mute small" data-err role="alert"></p>`, (f, dl) => {
+  const d = dialog(q ? '바로가기 고치기' : '바로가기 추가', `<label>이름<input name="title" required maxlength="30" value="${esc(q?.title || '')}"></label><label>사이트 주소<input name="url" inputmode="url" autocapitalize="off" placeholder="예: aagag.com" value="${esc(q?.url || '')}"></label><label>사이트를 열 브라우저<select name="br"><option value="">삼성 인터넷</option><option value="firefox" ${q?.br === 'firefox' ? 'selected' : ''}>파이어폭스</option></select></label>${apps.length ? `<label>또는 앱<select name="pkg"><option value="">고르지 않음</option>${apps.map(a => `<option value="${esc(a.pkg)}" ${a.pkg === q?.pkg ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>` : ''}${q ? '<button type="button" class="abtn" data-rm>이 바로가기 지우기</button>' : ''}<p class="mute small" data-err role="alert"></p>`, (f, dl) => {
     const raw = f.get('url'), url = fixUrl(raw), pkg = f.get('pkg') || '', err = m => { dl.querySelector('[data-err]').textContent = m; return false; };
     if (raw.trim() && !url) return err('주소를 확인해 주세요.');
     if (!url && !pkg) return err(apps.length ? '사이트 주소나 앱 중 하나를 넣어 주세요.' : '사이트 주소를 넣어 주세요.');
-    put({ id: q?.id || rid('quick'), cat: 'quick', at: q?.at || Date.now(), title: f.get('title').trim(), ...(url ? { url } : { pkg }) });
+    put({ id: q?.id || rid('quick'), cat: 'quick', at: q?.at || Date.now(), title: f.get('title').trim(), ...(url ? { url, ...(f.get('br') ? { br: f.get('br') } : {}) } : { pkg }) });
   });
   d.querySelector('[data-rm]')?.addEventListener('click', () => { d.remove(); del(q.id); render(); H.toast(`${q.title} 바로가기를 지웠어요`, '되돌리기', () => { put(q); render(); }); });
 }
@@ -233,7 +243,8 @@ function bind() {
   $('#phAskForm').addEventListener('submit', e => { e.preventDefault(); const i = $('#phAskIn'), t = i.value.trim(); if (!t) return; put({ id: rid('ask'), cat: 'ask', text: t.slice(0, 4000), at: Date.now() }); i.value = ''; render(); });
   $('#phone').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset, r = id => rows.get(id);
-    if (d.phgo) start(d.phgo); else if (d.phno) noThanks(d.phno);
+    if ('phff' in d) H.APP.openExternal('https://play.google.com/store/apps/details?id=' + FIREFOX);
+    else if (d.phgo) start(d.phgo); else if (d.phno) noThanks(d.phno);
     else if (d.phq) openQuick(r(d.phq)); else if (d.phtab) openQuick(r(d.phtab), true); else if (d.phedit) editQuick(r(d.phedit));
     else if (d.phask) ask(r(d.phask)); else if (d.phlink) openWeb(r(d.phlink).link);
     else if (d.phdel) { const a = r(d.phdel); del(a.id); render(); H.toast('지웠어요', '되돌리기', () => { put(a); render(); }); }
@@ -245,6 +256,7 @@ function bind() {
   });
 }
 async function refresh() {
+  ffOk = null;
   noteCtx(); await Promise.resolve(H.loading()).catch(() => { });
   loadedP = loadAll(); await loadedP; await syncLog(); render();
 }

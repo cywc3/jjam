@@ -1,7 +1,7 @@
 // 폰으로 짬 나면 — 추천 계산과 사용 기록 정리 (화면·저장과 분리, 순수 함수만)
 // 기록 한 건: { k: 무엇(항목 id·바로가기 id·'nook'), s: 시작(ms), d: 초, c: 상황 글자(h=이어폰, p=컨트롤러, w=와이파이) }
 export const MIN = 60000, DAY = 864e5;
-export const BROWSER = 'com.sec.android.app.sbrowser', NOOK = 'com.cywc3.mananook', CLAUDE = 'com.anthropic.claude';
+export const BROWSER = 'com.sec.android.app.sbrowser', FIREFOX = 'org.mozilla.firefox', NOOK = 'com.cywc3.mananook', CLAUDE = 'com.anthropic.claude';
 const isWeekend = t => { const d = new Date(t).getDay(); return d === 0 || d === 6; };
 const minOfDay = t => { const d = new Date(t); return d.getHours() * 60 + d.getMinutes(); };
 const clockGap = (a, b) => { const x = Math.abs(minOfDay(a) - minOfDay(b)); return Math.min(x, 1440 - x); };
