@@ -178,7 +178,7 @@
         <button class="chip" id="cHere" type="button">📍 내 위치</button>
       </div>
       <div class="q" id="cLen" role="group" aria-label="얼마나"><b>얼마나?</b><button class="chip" data-v="half" aria-pressed="true">반나절</button><button class="chip" data-v="full" aria-pressed="false">하루</button></div>
-      <div class="q" id="cAct" role="group" aria-label="뭐 하고 놀까"><b>뭐 하고?</b><button class="chip" data-v="any" aria-pressed="true">아무거나</button><button class="chip" data-v="trek" aria-pressed="false">트래킹</button><button class="chip" data-v="hike" aria-pressed="false">등산</button><button class="chip" data-v="shop" aria-pressed="false">쇼핑</button></div>
+      <div class="q" id="cAct" role="group" aria-label="뭐 하고 놀까"><b>뭐 하고?</b><button class="chip" data-v="any" aria-pressed="true">아무거나</button><button class="chip" data-v="trek" aria-pressed="false">트래킹</button><button class="chip" data-v="hike" aria-pressed="false">등산</button><button class="chip" data-v="shop" aria-pressed="false">쇼핑</button><button class="chip" data-v="show" aria-pressed="false">볼거리</button></div>
       <label class="q cchk"><input type="checkbox" id="cNoChain" checked> 카페·식당 추천에서 체인점 빼기</label>
       <button class="pick" id="cGo" type="button">코스 짜줘</button>
     </div>
@@ -297,7 +297,7 @@
   <form class="sheet" id="oForm" autocomplete="off">
     <h2 id="oDlgT">같이 갈 곳 담기</h2>
     <div class="oplace oattach" id="oAttach" hidden></div>
-    <div class="fld"><span>종류</span><div class="segs" id="oCat"><button type="button" class="chip" data-v="hike">⛰ 등산</button><button type="button" class="chip" data-v="trek">🥾 트래킹</button><button type="button" class="chip" data-v="shop">🛍 쇼핑</button><button type="button" class="chip" data-v="cafe">☕ 카페</button><button type="button" class="chip" data-v="food">🍽 맛집</button></div></div>
+    <div class="fld"><span>종류</span><div class="segs" id="oCat"><button type="button" class="chip" data-v="hike">⛰ 등산</button><button type="button" class="chip" data-v="trek">🥾 트래킹</button><button type="button" class="chip" data-v="shop">🛍 쇼핑</button><button type="button" class="chip" data-v="cafe">☕ 카페</button><button type="button" class="chip" data-v="food">🍽 맛집</button><button type="button" class="chip" data-v="show">🎭 공연·볼거리</button></div></div>
     <div class="fld osrch"><span id="oTitleL">가게 이름</span><input id="oTitle" required maxlength="80"><span class="suggest" id="oTitleSug" hidden></span><span class="suggest" id="oTrailSug" hidden></span></div>
     <div class="oplace" id="oTrail" hidden></div>
     <div class="fld osrch" id="oLocBox" hidden><span>위치 <small class="mute">출발지·산 이름·공원 이름</small></span><input id="oLoc" placeholder="예: 북한산성 탐방지원센터"><span class="suggest" id="oLocSug" hidden></span></div>

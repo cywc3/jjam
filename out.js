@@ -14,6 +14,7 @@ export const CATS = {
   shop: { n: '쇼핑', c: '#7a5cff', e: '🛍' },
   cafe: { n: '카페', c: '#b0703a', e: '☕' },
   food: { n: '맛집', c: '#e8433a', e: '🍽' },
+  show: { n: '공연·볼거리', c: '#d6336c', e: '🎭' },
 };
 const isWalk = c => c === 'hike' || c === 'trek'; // 제목 + 위치를 따로 받는 종류
 
@@ -90,6 +91,7 @@ function guessCat(x) {
   const t = (x.kcat || '') + ' ' + x.name;
   if (x.code === 'CE7' || /카페|커피|디저트|베이커리/.test(t)) return 'cafe';
   if (x.code === 'FD6' || /음식점/.test(t)) return 'food';
+  if (x.code === 'CT1' || /문화,예술|공연|전시|미술관|박물관|갤러리|극장|아트홀|아트센터|콘서트홀|과학관|아쿠아리움|테마파크/.test(t)) return 'show';
   if (/둘레길|산책로|트레킹|트래킹|걷기|올레|숲길|공원|수목원/.test(t)) return 'trek';
   if (/(^|>|\s)산(\s|$)|봉$|등산|국립공원|자연,명소/.test(t)) return 'hike';
   if (/쇼핑|백화점|아울렛|소품|마트|시장|서점|편집숍|패션/.test(t)) return 'shop';
@@ -193,7 +195,7 @@ async function trailCands(cats, at, far, len, used) {
 
 /* ---------- 요즘 뜨는 집인지 (Supabase 함수 buzz: 다음 블로그·카페 최근 후기 수) ---------- */
 const BUZZ_FN = CFG.BUZZ_FN || 'buzz';
-const buzzCats = c => c === 'cafe' || c === 'food' || c === 'shop';
+const buzzCats = c => c === 'cafe' || c === 'food' || c === 'shop' || c === 'show';
 // 검색어 동네: '성수동2가' → '성수', 없으면 구·시 이름
 function areaWord(a) {
   const t = (a || '').split(/\s+/), d = t.find(w => /[동읍면리가]$/.test(w) && !/^\d/.test(w));
@@ -522,11 +524,12 @@ const PLAN = {
 const FALL = {
   cafe: [{ q: '카페', code: 'CE7', r: 1500 }], food: [{ q: '맛집', code: 'FD6', r: 1500 }],
   shop: [{ q: '소품샵', r: 3000 }, { q: '쇼핑', r: 3000 }], trek: [{ q: '산책로', r: 4000 }, { q: '공원', r: 3000 }], hike: [{ q: '등산로', r: 15000 }],
+  show: [{ q: '전시', code: 'CT1', r: 5000 }, { q: '공연장', r: 5000 }],
 };
 let cAnchor = null, cLen = 'half', cAct = 'any', course = null, cBusy = false;
 function slotCats(t) {
-  if (t === 'act') return cAct === 'any' ? ['trek', 'shop', 'hike'] : [cAct];
-  if (t === 'more') return cAct === 'shop' ? ['trek'] : ['shop', 'trek'];
+  if (t === 'act') return cAct === 'any' ? ['trek', 'shop', 'hike', 'show'] : [cAct];
+  if (t === 'more') return cAct === 'shop' ? ['show', 'trek'] : cAct === 'show' ? ['shop', 'trek'] : ['shop', 'show', 'trek'];
   return [t];
 }
 const toStop = p => ({ name: placeName(p), title: p.title, trail: p.trail, cat: p.cat, addr: p.place.addr, jibun: p.place.jibun, lat: p.place.lat, lng: p.place.lng, kakao: p.place.kakao, naver: p.naver, pid: p.id, visited: !!p.visited });
