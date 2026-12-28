@@ -1,6 +1,7 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
 import * as CFG from './config.js';
 import { startOut, showOut, isNaverShare, openNaverShare, openGpxShare, isEtShare, openEtShare } from './out.js'; // 없는 항목이 있어도 앱이 멈추지 않게 통째로 가져옴
+import { startPhone, showPhone } from './phone.js';
 const { SUPABASE_URL, SUPABASE_KEY } = CFG, GAMEPASS_FN = CFG.GAMEPASS_FN || 'gamepass';
 
 const $ = s => document.querySelector(s);
@@ -2005,12 +2006,14 @@ async function syncComics(ask) {
 }
 if (APP?.comicFiles) { $('#comicBtn').hidden = false; $('#comicBtn').addEventListener('click', () => { $('#setDlg')?.classList.remove('on'); syncComics(true); }); }
 function route() {
-  // 같이 시간 나면 (#out): 짬 나면의 탭·빠른 추가는 숨김
-  const out = location.hash.startsWith('#out');
-  document.body.classList.toggle('outmode', out); $('#out').hidden = !out;
-  document.querySelectorAll('.modes a').forEach(a => a.toggleAttribute('aria-current', a.dataset.mode === (out ? 'out' : 'jjam')));
+  // 같이 시간 나면 (#out), 폰으로 짬 나면 (#phone): 짬 나면의 탭·빠른 추가는 숨김
+  const out = location.hash.startsWith('#out'), ph = location.hash === '#phone', mode = out ? 'out' : ph ? 'phone' : 'jjam';
+  try { localStorage.setItem('jjam-mode', mode); } catch (e) { }
+  document.body.classList.toggle('outmode', out || ph); $('#out').hidden = !out; $('#phone').hidden = !ph;
+  document.querySelectorAll('.modes a').forEach(a => a.toggleAttribute('aria-current', a.dataset.mode === mode));
   document.querySelector('.modes a[aria-current]')?.setAttribute('aria-current', 'page');
-  document.title = out ? '같이 시간 나면' : '짬 나면';
+  document.title = out ? '같이 시간 나면' : ph ? '폰으로 짬 나면' : '짬 나면';
+  if (ph) { $('#mine').hidden = true; $('#discover').hidden = true; $('#explore').hidden = true; if (user) showPhone(); return; }
   if (out) { $('#mine').hidden = true; $('#discover').hidden = true; $('#explore').hidden = true; if (user) showOut(); return; }
   const disc = location.hash === '#discover', tog = location.hash === '#together', exp = location.hash === '#explore';
   $('#mine').hidden = disc || exp; $('#discover').hidden = !disc; $('#explore').hidden = !exp;
@@ -2214,9 +2217,12 @@ async function backfillGenres() {
 /* ---------- boot ---------- */
 async function start() {
   $('#loginGate').hidden = true; $('#app').hidden = false;
+  // 마지막에 보던 모드로 열기 (공유로 열렸거나 주소에 화면이 정해져 있으면 그대로)
+  try { const m = localStorage.getItem('jjam-mode'); if (!location.hash && !location.search && (m === 'out' || m === 'phone')) history.replaceState(null, '', '#' + m); } catch (e) { }
   loadCache(); render(); status('불러오는 중…');
   await Promise.all([loadAll(), loadSettings()]); subscribe(); loadAir(); loadPoe(); setTimeout(findOtt, 3000);
   startOut(sb, user, toast);
+  startPhone(sb, user, { toast, items, APP, isAndroid, filesOf, hasNook, launchUrl, loading: () => loadingP }).catch(e => console.error('폰으로:', e));
   if (location.hash === '#import') { location.hash = ''; await takeShared(); }
   if (APP) { window.jjamTakeShared = () => { const t = APP.takeShared(); if (t) { route(); sharedIn(t); return true; } return false; }; if (!window.jjamTakeShared()) setTimeout(() => { syncInstalled(); setTimeout(() => syncComics().catch(() => { }).then(nookProgress).then(fillComicCovers), 1500); }, 1200); document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => Promise.resolve(loadingP).catch(() => { }).then(() => { syncInstalled(); syncComics().catch(() => { }).then(nookProgress); }), 0); }); /* 목록을 다시 받은 뒤에 맞춤 (동시에 하면 바꾼 게 덮어써짐) */ }
   // 공유 메뉴로 들어온 텍스트 (GET: ./?title=&text=&url=)

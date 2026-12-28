@@ -53,7 +53,7 @@
 
 <div id="app" hidden>
 <header class="band top wrap">
-  <nav class="modes" aria-label="모드"><a href="#" class="mode logo disp" data-mode="jjam"><i></i>짬 나면</a><a href="#out" class="mode logo disp" data-mode="out"><i></i>같이 시간 나면</a></nav>
+  <nav class="modes" aria-label="모드"><a href="#" class="mode logo disp" data-mode="jjam"><i></i>짬 나면</a><a href="#out" class="mode logo disp" data-mode="out" aria-label="같이 시간 나면"><i></i>같이</a><a href="#phone" class="mode logo disp" data-mode="phone" aria-label="폰으로 짬 나면"><i></i>폰으로</a></nav>
   <form class="add" id="addForm" autocomplete="off">
     <div class="addbox">
       <span class="addkind"><select id="addKind" aria-label="담을 종류"><optgroup label="영상"><option value="tv">영상</option></optgroup><optgroup label="게임"><option value="game">게임</option><option value="mobile">모바일</option></optgroup><optgroup label="만화"><option value="webtoon">웹툰</option><option value="book">만화책</option></optgroup><option value="act">활동</option></select></span>
@@ -144,6 +144,27 @@
     </div>
   </section>
   <section class="band" style="padding-top:0"><div class="wrap" id="dLists"></div></section>
+</main>
+
+<main id="phone" hidden>
+<section class="band hero phero" aria-labelledby="h-phone">
+  <div class="wrap">
+    <h1 id="h-phone">휴대폰만으로 시간 나면,</h1>
+    <div class="q" id="phLen" role="group" aria-label="얼마나 비어요"><b>얼마나?</b><button class="chip" type="button" data-v="5" aria-pressed="false">5분</button><button class="chip" type="button" data-v="15" aria-pressed="true">15분</button><button class="chip" type="button" data-v="30" aria-pressed="false">30분+</button></div>
+    <div class="phrecs" id="phRecs" aria-live="polite"></div>
+    <button class="pick" id="phMore" type="button">다른 걸로</button>
+    <p class="phstate" id="phState" hidden></p>
+  </div>
+</section>
+<section class="band"><div class="wrap phcols">
+  <p class="owarn" id="phWarn" hidden>지금은 이 기기에만 저장돼요. Supabase SQL Editor에서 <code>supabase/schema.sql</code>을 한 번 더 실행하면 폰·PC가 같이 맞춰지고, 그동안 담은 것도 올라가요.</p>
+  <section aria-labelledby="h-phq"><div class="head"><h2 id="h-phq">바로가기</h2><button class="btn" id="phAdd" type="button">+ 추가</button></div><ul class="phlist" id="phQuick"></ul></section>
+  <section aria-labelledby="h-pha"><h2 id="h-pha">클로드에 물어볼 것</h2>
+    <form class="phask" id="phAskForm"><textarea id="phAskIn" rows="2" placeholder="떠오른 질문을 적어 두세요" aria-label="물어볼 것"></textarea><button class="btn pri">담기</button></form>
+    <ul class="phlist" id="phAsks"></ul>
+    <details class="done" id="phDoneBox" hidden><summary>물어본 것 <span id="phDoneN"></span></summary><ul class="phlist" id="phDone"></ul></details></section>
+  <section aria-labelledby="h-phl"><h2 id="h-phl">최근 7일</h2><ul class="phlog" id="phLog"></ul></section>
+</div></section>
 </main>
 
 <main id="out" hidden>

@@ -83,5 +83,19 @@ do $$ begin
   alter publication supabase_realtime add table public.places;
 exception when duplicate_object then null; end $$;
 
+-- 6) 폰으로 짬 나면: 바로가기·물어볼 것·사용 기록(하루 = 행 하나)
+create table if not exists public.phone (
+  id          text primary key,
+  user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  data        jsonb not null,
+  updated_at  timestamptz not null default now()
+);
+create index if not exists phone_user_idx on public.phone(user_id);
+alter table public.phone enable row level security;
+drop policy if exists "phone: own rows" on public.phone;
+create policy "phone: own rows" on public.phone
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+grant select, insert, update, delete on public.phone to authenticated;
+
 -- 새 테이블을 API가 바로 인식하도록
 notify pgrst, 'reload schema';

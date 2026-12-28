@@ -533,6 +533,24 @@ public class MainActivity extends Activity {
             return Play.usage(MainActivity.this, pkgsJson);
         }
 
+        /** (["패키지",...], 언제부터) → [[패키지, 시작, 끝], ...] 앞에 떠 있던 구간 (폰이 며칠치만 남김) */
+        @JavascriptInterface
+        public String sessions(String pkgsJson, String since) {
+            return Play.sessions(MainActivity.this, pkgsJson, since);
+        }
+
+        /** 지금 상황: h=이어폰, p=컨트롤러, w=와이파이 (예: "hw") */
+        @JavascriptInterface
+        public String ctx() {
+            return Play.ctx(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void copy(String text) {
+            runOnUiThread(() -> ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
+                    .setPrimaryClip(android.content.ClipData.newPlainText("짬 나면", text)));
+        }
+
         /** 앱 버전 번호 (Releases 의 app-v1.0.N 의 N 과 같음) */
         @JavascriptInterface
         public int versionCode() {

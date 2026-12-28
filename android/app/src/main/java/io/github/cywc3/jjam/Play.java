@@ -100,6 +100,79 @@ class Play {
         return out.toString();
     }
 
+    /** 앱별로 앞에 떠 있던 구간 [[패키지, 시작, 끝], ...]. 아직 떠 있는 것은 빼고 다음에 읽음 */
+    static String sessions(Context c, String pkgsJson, String since) {
+        JSONArray out = new JSONArray();
+        try {
+            if (!allowed(c)) return "[]";
+            Set<String> want = new HashSet<>();
+            JSONArray a = new JSONArray(pkgsJson);
+            for (int i = 0; i < a.length(); i++) want.add(a.getString(i));
+            UsageStatsManager um = (UsageStatsManager) c.getSystemService(Context.USAGE_STATS_SERVICE);
+            // 한 앱 안에서 화면이 바뀌면 '새 화면 열림 → 예전 화면 멈춤' 순서로 와서, 화면(클래스)별로 셈
+            Map<String, Set<String>> on = new HashMap<>();
+            Map<String, Long> from = new HashMap<>();
+            UsageEvents ev = um.queryEvents((long) Double.parseDouble(since), System.currentTimeMillis());
+            UsageEvents.Event e = new UsageEvents.Event();
+            while (ev.hasNextEvent()) {
+                ev.getNextEvent(e);
+                int t = e.getEventType();
+                long at = e.getTimeStamp();
+                if (t == 16 /* SCREEN_NON_INTERACTIVE */ || t == 26 /* DEVICE_SHUTDOWN */) {
+                    for (Map.Entry<String, Long> o : from.entrySet()) push(out, o.getKey(), o.getValue(), at);
+                    from.clear();
+                    on.clear();
+                    continue;
+                }
+                String p = e.getPackageName(), cls = String.valueOf(e.getClassName());
+                if (p == null || !want.contains(p)) continue;
+                if (t == UsageEvents.Event.MOVE_TO_FOREGROUND) {
+                    if (!on.containsKey(p)) on.put(p, new HashSet<>());
+                    on.get(p).add(cls);
+                    if (!from.containsKey(p)) from.put(p, at);
+                } else if (t == UsageEvents.Event.MOVE_TO_BACKGROUND || t == 23 /* ACTIVITY_STOPPED */) {
+                    Set<String> s = on.get(p);
+                    if (s == null || !s.remove(cls) || !s.isEmpty()) continue;
+                    on.remove(p);
+                    push(out, p, from.remove(p), at);
+                }
+            }
+        } catch (Exception ex) {
+            return "[]";
+        }
+        return out.toString();
+    }
+
+    private static void push(JSONArray out, String p, long s, long e) {
+        if (e - s < 1000 || e - s > 12 * 3600000L) return; // 스친 것, 이벤트가 빠져 비정상으로 긴 것
+        out.put(new JSONArray().put(p).put(s).put(e));
+    }
+
+    /** 지금 상황 글자: h=이어폰, p=컨트롤러, w=와이파이 */
+    static String ctx(Context c) {
+        StringBuilder b = new StringBuilder();
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+            for (android.media.AudioDeviceInfo d : am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
+                int t = d.getType();
+                if (t == 3 || t == 4 || t == 8 || t == 22 || t == 26) { b.append('h'); break; } // 유선, 블루투스, USB, BLE
+            }
+        } catch (Exception ignored) { }
+        try {
+            for (int id : android.view.InputDevice.getDeviceIds()) {
+                android.view.InputDevice d = android.view.InputDevice.getDevice(id);
+                if (d == null || d.isVirtual() || (Build.VERSION.SDK_INT >= 29 && !d.isExternal())) continue;
+                if ((d.getSources() & android.view.InputDevice.SOURCE_GAMEPAD) == android.view.InputDevice.SOURCE_GAMEPAD) { b.append('p'); break; }
+            }
+        } catch (Exception ignored) { }
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
+            android.net.NetworkCapabilities n = cm.getNetworkCapabilities(cm.getActiveNetwork());
+            if (n != null && n.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) b.append('w');
+        } catch (Exception ignored) { }
+        return b.toString();
+    }
+
     private static void add(Map<String, Map<String, Long>> days, String p, long s, long end, SimpleDateFormat df) {
         if (end <= s) return;
         if (end - s > 12 * 3600000L) s = end - 12 * 3600000L; // 이벤트가 빠져 생긴 비정상 구간은 자름

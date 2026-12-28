@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 폰으로 짬 나면: 와이파이에 붙어 있는지 (추천에 참고) -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- 게임 플레이타임: 설정의 '사용 정보 접근'에서 직접 켜야 동작 -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
     <!-- 새 버전 APK 를 받아 바로 설치 화면 띄우기 -->
