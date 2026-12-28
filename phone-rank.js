@@ -87,9 +87,11 @@ export function recommend({ cands, sess, nos = [], now, T, c = '', skip = new Se
   take('go', best(pool.filter(a => a.kind !== 'quick' && a.status !== 'paused' && a.go > 0), a => (a.go + (a.status === 'doing' ? 0.2 : 0) - a.no) * (0.5 + 0.5 * a.f)));
   // 2) 지금 딱: 이 시간대 습관 + 짬 길이
   take('now', best(pool.filter(a => !used.has(a.k)), a => a.score));
-  // 3) 오랜만에: 일주일 넘게 안 했거나 아직 안 해 본 것 중 하나
+  // 3) 오랜만에: 하다가 일주일 넘게 안 한 것 중 하나
   const old = pool.filter(a => !used.has(a.k) && a.kind !== 'quick' && (!a.last || now - a.last > 7 * DAY));
   const wt = a => Math.max(0.02, (a.status === 'paused' ? 0.4 : 1) * (0.3 + 0.7 * a.f) - a.no);
   let r = rnd() * old.reduce((t, a) => t + wt(a), 0); take('old', old.find(a => (r -= wt(a)) <= 0) || old[old.length - 1]);
+  // 빈자리는 다음 순위로 채움
+  while (out.length < 3) { const a = best(pool.filter(x => !used.has(x.k)), x => x.score); if (!a) break; take('alt', a); }
   return out;
 }

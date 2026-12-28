@@ -469,6 +469,8 @@ body.outmode .tabs,body.outmode #addForm{display:none}
 .phgo:active{background:color-mix(in srgb,var(--ink) 7%,transparent)}
 .phimg{flex:none;width:76px;height:92px;border-radius:12px;background:#e9e4d8 center/cover}
 .phimg.no{display:grid;place-items:center;background:#2b1d00;color:#ffc93c}.phimg.no svg{width:52px}.phimg.no b{font-size:36px;font-weight:400}
+.phimg{position:relative;overflow:hidden}.phimg img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#f0f0f0}
+.phsm{width:44px;height:44px;border-radius:11px}.phimg.phsm b{font-size:22px}
 .phtx{display:grid;gap:3px;flex:1}
 .phtx small{font-weight:700;font-size:13px;color:light-dark(#8a5a00,#ffc93c)}
 .phtx b{padding-bottom:3px;font:400 21px/1.25 "Black Han Sans","Noto Sans KR",sans-serif;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -478,7 +480,7 @@ body.outmode .tabs,body.outmode #addForm{display:none}
 .phcols{display:grid;gap:36px}
 .phlist{list-style:none;margin:8px 0 0;padding:0}
 .phlist li{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--line)}
-.phn{flex:1 1 160px;overflow-wrap:anywhere;white-space:pre-wrap}.phn small{display:block;font-size:13px}
+.phn{flex:1 1 90px;overflow-wrap:anywhere;white-space:pre-wrap}.phn small{display:block;font-size:13px}
 .pha{display:flex;gap:6px}.pha .btn{padding:0 14px;font-size:14px;min-height:44px;white-space:nowrap}
 .phask{display:flex;gap:8px;margin-top:12px;align-items:stretch}
 .phask textarea{flex:1;border:1.5px solid var(--line);border-radius:12px;background:var(--card);padding:10px 14px;font-size:16px;resize:vertical}

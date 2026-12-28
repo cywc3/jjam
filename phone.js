@@ -125,10 +125,13 @@ function start(k) {
 }
 
 /* ---------- 추천 카드 ---------- */
+// 시작한 것만 추천 (새로 시작할 것은 '짬 나면'에서 고름): 하는 중·하다 만 것, 또는 폰에 10분 이상 한 기록이 있는 게임
+const begun = (i, did) => i.status === 'doing' || i.status === 'paused' || did.has(i.id) || !!i.readAt || Math.max(i.play?.t || 0, Object.values(i.play?.d || {}).reduce((a, b) => a + b, 0)) >= 10;
 function cands() {
+  const did = new Set(sessions().map(x => x.k));
   const out = quicks().map(q => ({ k: q.id, kind: 'quick', asks: q.pkg === CLAUDE ? asks().length : 0 }));
   if (H.isAndroid) for (const i of H.items.values()) { // PC에서는 열 수 없으니 바로가기만
-    if (i.status === 'done' || i.trash || i.list === 'together') continue;
+    if (i.status === 'done' || i.trash || i.list === 'together' || !begun(i, did)) continue;
     if (i.pkg && /^[\w.]+$/.test(i.pkg)) out.push({ k: i.id, kind: 'game', status: i.status, last: i.play?.last || 0 });
     else if (i.type === 'comic' && H.filesOf(i).length && H.hasNook()) out.push({ k: i.id, kind: 'comic', status: i.status, last: i.readAt || 0 });
   }
@@ -138,18 +141,31 @@ const rng = s => () => { s = (s * 9301 + 49297) % 233280; return s / 233280; };
 const ago = t => { const a = new Date(), b = new Date(t); a.setHours(0, 0, 0, 0); b.setHours(0, 0, 0, 0); const d = Math.round((a - b) / DAY); return d <= 0 ? '오늘' : d === 1 ? '어제' : d < 14 ? `${d}일 전` : d < 60 ? `${Math.floor(d / 7)}주 전` : `${Math.floor(d / 30)}달 전`; };
 const mins = m => m >= 60 ? `${Math.floor(m / 60)}시간${Math.round(m % 60) ? ` ${Math.round(m % 60)}분` : ''}` : `${Math.max(1, Math.round(m))}분`;
 const hourTxt = () => { const h = new Date().getHours(); return h < 6 ? '새벽' : h < 11 ? '아침' : h < 14 ? '점심때' : h < 18 ? '오후' : h < 22 ? '저녁' : '밤'; };
-const SLOT = { go: '이어서', now: '지금 딱', old: '오랜만에' };
+const SLOT = { go: '이어서', now: '지금 딱', old: '오랜만에', alt: '이것도' };
 const nameOf = k => rows.get(k)?.title || H.items.get(k)?.title || (k === 'nook' ? '만화책' : k === 'claude' ? '클로드' : '');
 function why(p, sess) {
   const a = p.asks && asks()[0], it = H.items.get(p.k), cnt = sess.filter(x => x.k === p.k).length;
   if (a) return `물어볼 것 ${p.asks}개 · "${a.text.slice(0, 40)}${a.text.length > 40 ? '…' : ''}" 복사하고 열기`;
   if (p.slot === 'go') return [it?.type === 'comic' && it.prog ? `${it.prog}부터` : '', `${ago(p.last)} 하던 것`].filter(Boolean).join(' · ');
-  if (p.slot === 'old') return p.last ? `마지막은 ${ago(p.last)}` : '담아 두고 아직 안 해 봤어요';
+  if (p.slot === 'old') return p.last ? `마지막은 ${ago(p.last)}` : it?.status === 'paused' ? '하다 만 것' : '하는 중으로 담아 둔 것';
   if (p.n >= 2) return `${[0, 6].includes(new Date().getDay()) ? '주말' : '평일'} 이 시간대에 ${p.n}번 · 보통 ${mins(p.typ)}`;
+  if (p.slot === 'alt' && it?.type === 'comic' && it.prog) return `${it.prog}부터`;
   if (cnt >= 3) return `보통 ${mins(p.typ)} 정도 해요`;
-  return '아직 이 시간대 기록이 적어요';
+  return p.last ? `마지막은 ${ago(p.last)}` : '쓰다 보면 언제 권할지 맞춰져요';
+}
+// 바로가기 아이콘: 앱은 폰에 깔린 앱 아이콘, 사이트는 그 사이트 아이콘(큰 것 → 작은 것), 둘 다 없으면 첫 글자
+const icons = new Map();
+function iconSrcs(q) {
+  if (q.pkg && !q.url && H.APP?.appIcon) { if (!icons.has(q.pkg)) { let d = ''; try { d = H.APP.appIcon(q.pkg); } catch (e) { } icons.set(q.pkg, d); } if (/^data:image\/png/.test(icons.get(q.pkg))) return [icons.get(q.pkg)]; }
+  let o = ''; try { o = new URL(q.url || (q.pkg === CLAUDE ? 'https://claude.ai/' : '')).origin; } catch (e) { return []; }
+  return [o + '/apple-touch-icon.png', o + '/favicon.ico'].filter(u => icons.get(u) !== false);
+}
+function icon(q) {
+  const [a, b] = iconSrcs(q);
+  return `<b class="disp">${esc(q.title.slice(0, 1).toUpperCase())}</b>${a ? `<img src="${esc(a)}" ${b ? `data-next="${esc(b)}"` : ''} alt="" referrerpolicy="no-referrer">` : ''}`;
 }
 function thumb(k) {
+  const q = rows.get(k); if (q?.cat === 'quick') return `<span class="phimg no">${icon(q)}</span>`;
   const it = H.items.get(k), u = safeUrl(it?.img);
   if (u) return `<span class="phimg" style="background-image:url('${u}')"></span>`;
   const g = it ? (it.type === 'comic' ? 'comic' : 'mobile') : '';
@@ -160,7 +176,7 @@ function draw() {
   picks = recommend({ ...base, skip, rnd: rng(Math.floor(seed * 233280)) });
   if (!picks.length && skip.size) { skip.clear(); picks = recommend({ ...base, skip, rnd: rng(Math.floor(seed * 233280)) }); }
   $('#phRecs').innerHTML = picks.map(p => `<div class="phcard" data-slot="${p.slot}"><button type="button" class="phgo" data-phgo="${esc(p.k)}">${thumb(p.k)}<span class="phtx"><small>${SLOT[p.slot]}</small><b>${esc(nameOf(p.k))}</b><span>${esc(why(p, sess))}</span></span></button><button type="button" class="phno" data-phno="${esc(p.k)}" aria-label="${esc(nameOf(p.k))} 지금 말고">지금 말고</button></div>`).join('')
-    || '<p class="empty">추천할 게 없어요. 짬 나면에 폰 게임이나 만화책을 담거나 아래에 바로가기를 추가해 보세요.</p>';
+    || '<p class="empty">추천할 게 없어요. 짬 나면에서 게임이나 만화책을 시작하거나 아래에 바로가기를 추가해 보세요.</p>';
   const s = $('#phState'); let msg = '', btn = '';
   if (!H.APP) msg = H.isAndroid ? '여기서는 열기만 되고 사용 시간은 기록되지 않아요. 짬 나면 안드로이드 앱에서 열면 기록돼요.' : 'PC에서는 물어볼 것과 바로가기만 정리할 수 있어요. 게임과 만화는 폰에서 열려요.';
   else if (!H.APP.sessions) msg = '앱을 새 버전으로 업데이트하면 언제 얼마나 했는지 기록하기 시작해요.';
@@ -171,7 +187,7 @@ function render() {
   if (!started || $('#phone').hidden) return;
   document.querySelectorAll('#phLen .chip').forEach(b => b.setAttribute('aria-pressed', +b.dataset.v === T));
   draw();
-  $('#phQuick').innerHTML = quicks().map(q => `<li><span class="phn"><b>${esc(q.title)}</b><small class="mute">${esc(q.url ? q.url.replace(/^https:\/\/|\/$/g, '') : '앱')}</small></span><span class="pha"><button type="button" class="btn pri" data-phq="${esc(q.id)}">열기</button>${q.url && H.isAndroid && !isClaudeUrl(q.url) ? `<button type="button" class="btn" data-phtab="${esc(q.id)}">보던 탭</button>` : ''}<button type="button" class="btn" data-phedit="${esc(q.id)}" aria-label="${esc(q.title)} 고치기">고치기</button></span></li>`).join('') || '<li class="mute">바로가기가 없어요.</li>';
+  $('#phQuick').innerHTML = quicks().map(q => `<li><span class="phimg no phsm">${icon(q)}</span><span class="phn"><b>${esc(q.title)}</b><small class="mute">${esc(q.url ? q.url.replace(/^https:\/\/|\/$/g, '') : '앱')}</small></span><span class="pha"><button type="button" class="btn pri" data-phq="${esc(q.id)}">열기</button>${q.url && H.isAndroid && !isClaudeUrl(q.url) ? `<button type="button" class="btn" data-phtab="${esc(q.id)}">보던 탭</button>` : ''}<button type="button" class="btn" data-phedit="${esc(q.id)}" aria-label="${esc(q.title)} 고치기">고치기</button></span></li>`).join('') || '<li class="mute">바로가기가 없어요.</li>';
   const wait = asks(), done = of('ask').filter(a => a.asked).sort((a, b) => b.asked - a.asked);
   $('#phAsks').innerHTML = wait.map(a => `<li><span class="phn">${esc(a.text)}</span><span class="pha"><button type="button" class="btn pri" data-phask="${esc(a.id)}">물어보기</button><button type="button" class="btn" data-phdel="${esc(a.id)}">지우기</button></span></li>`).join('') || '<li class="mute">궁금한 게 떠오르면 적어 두세요. 짬이 날 때 추천에 같이 떠요.</li>';
   $('#phDoneBox').hidden = !done.length; $('#phDoneN').textContent = done.length;
@@ -209,6 +225,8 @@ function editQuick(q) {
   d.querySelector('[data-rm]')?.addEventListener('click', () => { d.remove(); del(q.id); render(); H.toast(`${q.title} 바로가기를 지웠어요`, '되돌리기', () => { put(q); render(); }); });
 }
 function bind() {
+  // 아이콘을 못 받으면 다음 주소로, 그것도 없으면 첫 글자 (load·error는 위로 안 올라와서 capture로 받음)
+  $('#phone').addEventListener('error', e => { const i = e.target; if (i.tagName !== 'IMG') return; icons.set(i.getAttribute('src'), false); if (i.dataset.next) { i.src = i.dataset.next; delete i.dataset.next; } else i.remove(); }, true);
   $('#phLen').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; T = +b.dataset.v; ls.set('jjam-ph-len', T); skip.clear(); render(); });
   $('#phMore').addEventListener('click', () => { picks.forEach(p => skip.add(p.k)); seed = Math.random(); render(); });
   $('#phAdd').addEventListener('click', () => editQuick());
