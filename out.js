@@ -516,20 +516,29 @@ async function pickTrail(x) {
 }
 
 /* ---------- 코스 짜기 ---------- */
-const PLAN = {
-  half: [{ t: 'act', time: '오후 2시', label: '같이 놀기' }, { t: 'cafe', time: '오후 4시', label: '카페' }, { t: 'food', time: '오후 6시', label: '저녁' }],
-  full: [{ t: 'act', time: '오전 10시', label: '오전' }, { t: 'food', time: '낮 12시 반', label: '점심' }, { t: 'cafe', time: '오후 2시 반', label: '카페' }, { t: 'more', time: '오후 4시', label: '구경' }, { t: 'food', time: '오후 6시 반', label: '저녁' }],
-};
+// 고른 것(체크)으로 순서를 짬: 등산 → 산책 → 볼거리 → 쇼핑 → 카페 → 식사. 식사 ×2면 첫 활동 뒤 점심, 마지막에 저녁
+const PICKS = [['trek', '🥾 산책'], ['hike', '⛰ 등산'], ['show', '🎭 볼거리'], ['shop', '🛍 쇼핑'], ['cafe', '☕ 카페'], ['food', '🍽 식사']];
+const PICKKEY = 'jjam-out-picks';
+let cPick = (() => { try { return JSON.parse(localStorage.getItem(PICKKEY)) || null; } catch (e) { return null; } })() || { trek: 1, cafe: 1, food: 1 };
+const SLOTN = { hike: '등산', trek: '산책', show: '볼거리', shop: '쇼핑', cafe: '카페', food: '식사' };
+function planOf(pk) {
+  const acts = ['hike', 'trek', 'show', 'shop'].filter(k => pk[k]), seq = [];
+  const nf = pk.food || 0, slot = (t, n = SLOTN[t]) => ({ t, time: n });
+  if (nf >= 2) { if (acts[0]) seq.push(slot(acts[0])); seq.push(slot('food', '점심')); for (const a of acts.slice(1)) seq.push(slot(a)); if (pk.cafe) seq.push(slot('cafe')); seq.push(slot('food', '저녁')); }
+  else { for (const a of acts) seq.push(slot(a)); if (pk.cafe) seq.push(slot('cafe')); if (nf) seq.push(slot('food')); }
+  return seq.map((x, i, a) => ({ ...x, label: a.length === 1 ? '' : i === 0 ? '먼저' : i === a.length - 1 ? '마지막' : '다음' }));
+}
+function drawPicks() {
+  $('#cPick').innerHTML = '<b>뭐 할까?</b>' + PICKS.map(([k, n]) => `<button type="button" class="chip" data-pk="${k}" aria-pressed="${!!cPick[k]}">${cPick[k] ? '✓ ' : ''}${n}${k === 'food' && cPick[k] >= 2 ? ' ×2' : ''}</button>`).join('');
+}
 // 저장한 곳이 근처에 없을 때 카카오에서 찾는 검색어
 const FALL = {
   cafe: [{ q: '카페', code: 'CE7', r: 1500 }], food: [{ q: '맛집', code: 'FD6', r: 1500 }],
   shop: [{ q: '소품샵', r: 3000 }, { q: '쇼핑', r: 3000 }], trek: [{ q: '산책로', r: 4000 }, { q: '공원', r: 3000 }], hike: [{ q: '등산로', r: 15000 }],
   show: [{ q: '전시', code: 'CT1', r: 5000 }, { q: '공연장', r: 5000 }],
 };
-let cAnchor = null, cLen = 'half', cAct = 'any', course = null, cBusy = false;
+let cAnchor = null, course = null, cBusy = false;
 function slotCats(t) {
-  if (t === 'act') return cAct === 'any' ? ['trek', 'shop', 'hike', 'show'] : [cAct];
-  if (t === 'more') return cAct === 'shop' ? ['show', 'trek'] : cAct === 'show' ? ['shop', 'trek'] : ['shop', 'show', 'trek'];
   return [t];
 }
 const toStop = p => ({ name: placeName(p), title: p.title, trail: p.trail, cat: p.cat, addr: p.place.addr, jibun: p.place.jibun, lat: p.place.lat, lng: p.place.lng, kakao: p.place.kakao, naver: p.naver, pid: p.id, visited: !!p.visited });
@@ -625,24 +634,30 @@ async function buildCourse() {
   if (cBusy) return; cBusy = true; $('#cGo').disabled = true; $('#cOut').innerHTML = '<p class="cmsg">코스 짜는 중…</p>';
   try {
     // 같은 조건으로 다시 짜면: 자리마다 테마는 그대로, 이미 본 곳은 빼고 반경을 한 단계 넓힘
-    const old = course && !course.saved && course.anchor === cAnchor && course.len === cLen && course.act === cAct ? course : null;
-    const slots = PLAN[cLen].map((s, pos) => {
+    const plan = planOf(cPick), sig = plan.map(x => x.t + x.time).join(), len = plan.length >= 4 || cPick.hike ? 'full' : 'half';
+    if (!plan.length) { $('#cOut').innerHTML = '<p class="cmsg">뭐 할지 하나 이상 골라 주세요.</p>'; return; }
+    const old = course && !course.saved && course.anchor === cAnchor && course.sig === sig ? course : null;
+    const slots = plan.map((s, pos) => {
       const o = old?.slots.find(x => x.pos === pos);
       return { ...s, pos, cats: slotCats(s.t), cands: [], i: 0, theme: o?.theme || 'any', round: o ? Math.min((o.round || 0) + 1, RADII.length - 1) : 0, shown: new Set(o ? [...(o.shown || []), ...shownOf(o)] : []) };
     });
     const used = new Set(), center = cAnchor;
     // 시작 장소가 저장한 곳이면 맞는 자리에 먼저 넣음
     const ap = cAnchor.pid && places.get(cAnchor.pid);
-    if (ap) { const s = slots.find(s => s.cats.includes(ap.cat)) || slots.find(s => s.t === 'act'); if (s) { s.cands = [toStop(ap)]; s.fixed = true; used.add(ap.place.name); } }
+    if (ap) { // 고른 것에 없는 종류면 맨 앞에 자리를 하나 더 만듦
+      let s = slots.find(s => s.cats.includes(ap.cat));
+      if (!s) { s = { t: ap.cat, time: SLOTN[ap.cat] || CATS[ap.cat]?.n || '시작', label: '먼저', pos: -1, cats: [ap.cat], cands: [], i: 0, theme: 'any', round: 0, shown: new Set() }; slots.unshift(s); if (slots[1]?.label === '먼저') slots[1].label = '다음'; }
+      s.cands = [toStop(ap)]; s.fixed = true; used.add(ap.place.name);
+    }
     let prev = center;
     for (const s of slots) {
       if (!s.cands.length) {
-        const far = cAct === 'hike' ? 25000 : cAct === 'trek' && s.cats.includes('trek') ? 12000 : 5000; // 등산·트래킹을 직접 골랐을 때만 멀리까지
+        const far = s.t === 'hike' ? 25000 : s.t === 'trek' ? 12000 : 5000; // 등산·산책은 멀리까지
         const mine = list().filter(p => s.cats.includes(p.cat) && p.place?.lat && !used.has(p.place.name))
           .map(p => ({ p, d: dist(prev, p.place), sc: dist(prev, p.place) + (p.visited ? 2500 : 0) + Math.random() * 1200 }))
           .filter(x => x.d <= far && dist(center, x.p.place) <= far + 3000).sort((a, b) => a.sc - b.sc).map(x => toStop(x.p));
         let pub = [], rec = [];
-        if (s.cats.some(isWalk)) pub = await trailCands(s.cats.filter(isWalk), prev, far, cLen, used).catch(() => []);
+        if (s.cats.some(isWalk)) pub = await trailCands(s.cats.filter(isWalk), prev, far, len, used).catch(() => []);
         try { rec = THEMES[s.t] ? await themedRecs(s.t, prev, used, s) : await fallback(s.cats, prev, used); } catch (e) { if (!mine.length && !pub.length) throw e; }
         if (pub.length && !mine.length) rec = rec.filter(r => !s.cats.filter(isWalk).includes(r.cat)).concat(rec.filter(r => isWalk(r.cat))); // 공공 코스를 카카오 산책로보다 앞에
         rec = rec.filter(r => !mine.some(m => m.name === r.name));
@@ -651,7 +666,7 @@ async function buildCourse() {
       const pick = s.cands[s.i];
       if (pick) { used.add(pick.name); if (pick.trail && pick.end === undefined) pick.end = await trailEndOf(pick); prev = pick.end || pick; }
     }
-    course = { len: cLen, act: cAct, anchor: cAnchor, slots: slots.filter(s => s.cands.length) };
+    course = { len, sig, anchor: cAnchor, slots: slots.filter(s => s.cands.length) };
     if (!course.slots.length) { $('#cOut').innerHTML = '<p class="cmsg">근처에서 갈 만한 곳을 못 찾았어요. 다른 곳에서 시작해 보세요.</p>'; course = null; return; }
     drawCourse();
   } catch (e) { $('#cOut').innerHTML = `<p class="cmsg">${esc(e.message)}</p>`; }
@@ -1181,8 +1196,13 @@ function bind() {
     try { const h = await myLocation(); setAnchor({ name: '내 위치', ...h }); } catch (e) { toast(e.message); }
   });
   $('#cAnchor').addEventListener('click', e => { if (e.target.id === 'cUnanchor') { setAnchor(null); $('#cWhere').focus(); } });
-  $('#cLen').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; cLen = b.dataset.v; for (const x of $('#cLen').children) x.setAttribute('aria-pressed', String(x === b)); });
-  $('#cAct').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; cAct = b.dataset.v; for (const x of $('#cAct').querySelectorAll('button')) x.setAttribute('aria-pressed', String(x === b)); });
+  drawPicks();
+  $('#cPick').addEventListener('click', e => { // 누를 때마다 켜기/끄기, 식사만 1 → 2(점심·저녁) → 끄기
+    const b = e.target.closest('[data-pk]'); if (!b) return; const k = b.dataset.pk;
+    cPick = { ...cPick, [k]: k === 'food' ? ((cPick.food || 0) + 1) % 3 : cPick[k] ? 0 : 1 };
+    for (const x of Object.keys(cPick)) if (!cPick[x]) delete cPick[x];
+    try { localStorage.setItem(PICKKEY, JSON.stringify(cPick)); } catch (err) { } drawPicks();
+  });
   $('#cGo').addEventListener('click', buildCourse);
   $('#cNoChain').checked = noChain;
   $('#cNoChain').addEventListener('change', e => {
@@ -1220,7 +1240,7 @@ function bind() {
     if (e.target.id === 'cAgain') return buildCourse();
     if (e.target.id === 'cSave') {
       const stops = course.slots.map(s => ({ ...s.cands[s.i], time: s.time, label: s.label }));
-      const c = { id: newId(), cat: 'course', title: `${course.anchor.name} ${course.len === 'full' ? '하루' : '반나절'} 코스`, len: course.len, anchor: course.anchor, stops, created: Date.now(), ...(local ? { localOnly: true } : {}) };
+      const c = { id: newId(), cat: 'course', title: `${course.anchor.name} 코스 · ${course.slots.map(s => s.time).join('→')}`, len: course.len, anchor: course.anchor, stops, created: Date.now(), ...(local ? { localOnly: true } : {}) };
       put(c); toast('코스를 저장했어요 · 아래 ‘저장한 코스’에 있어요'); drawCourse(c);
     }
   });

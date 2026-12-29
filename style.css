@@ -274,7 +274,7 @@ body.outmode .tabs,body.outmode #addForm{display:none}
 .ohero{background:#34c38f;color:#062a1c}
 .ohero .chip{color:#062a1c}
 .cform{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 32px;align-items:end;margin-top:18px}
-.cform>.q{grid-column:1}.cform>.pick{grid-column:2;grid-row:1/5;align-self:end}
+.cform>.q{grid-column:1}.cform>.pick{grid-column:2;grid-row:1/4;align-self:end}
 .cwhere{position:relative;flex:1 1 220px;max-width:340px}
 .cwhere input{width:100%;min-height:44px;border-radius:999px;border:0;background:rgba(255,255,255,.75);color:#062a1c;padding:0 16px;font-size:16px}
 .canchor{display:contents}
