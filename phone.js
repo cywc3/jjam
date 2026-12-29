@@ -226,12 +226,13 @@ const fixUrl = u => { u = (u || '').trim(); if (!u) return ''; if (!/^https?:\/\
 function editQuick(q) {
   let apps = []; try { apps = JSON.parse(H.APP?.installedApps() || '[]').sort((a, b) => a.name.localeCompare(b.name, 'ko')); } catch (e) { }
   if (q?.pkg && !apps.some(a => a.pkg === q.pkg)) apps.unshift({ pkg: q.pkg, name: q.title });
-  const d = dialog(q ? '바로가기 고치기' : '바로가기 추가', `<label>이름<input name="title" required maxlength="30" value="${esc(q?.title || '')}"></label><label>사이트 주소<input name="url" inputmode="url" autocapitalize="off" placeholder="예: aagag.com" value="${esc(q?.url || '')}"></label><label>사이트를 열 브라우저<select name="br"><option value="">삼성 인터넷</option><option value="firefox" ${q?.br === 'firefox' ? 'selected' : ''}>파이어폭스</option></select></label>${apps.length ? `<label>또는 앱<select name="pkg"><option value="">고르지 않음</option>${apps.map(a => `<option value="${esc(a.pkg)}" ${a.pkg === q?.pkg ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>` : ''}${q ? '<button type="button" class="abtn" data-rm>이 바로가기 지우기</button>' : ''}<p class="mute small" data-err role="alert"></p>`, (f, dl) => {
+  const d = dialog(q ? '바로가기 고치기' : '바로가기 추가', `<label>이름<input name="title" required maxlength="30" value="${esc(q?.title || '')}"></label><label>사이트 주소<input name="url" inputmode="url" autocapitalize="off" placeholder="예: aagag.com" value="${esc(q?.url || '')}"></label><label>사이트를 열 브라우저<select name="br"><option value="">삼성 인터넷</option><option value="firefox" ${q?.br === 'firefox' ? 'selected' : ''}>파이어폭스</option></select></label>${apps.length ? `<label>또는 앱<select name="pkg"><option value="">고르지 않음</option>${apps.map(a => `<option value="${esc(a.pkg)}" ${a.pkg === q?.pkg ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>` : ''}${/^https:\/\/([\w-]+\.)?aagag\.com\//.test(q?.url || '') && q.br === 'firefox' ? '<button type="button" class="abtn" data-us>파이어폭스에 글 기록 스크립트 설치</button>' : ''}${q ? '<button type="button" class="abtn" data-rm>이 바로가기 지우기</button>' : ''}<p class="mute small" data-err role="alert"></p>`, (f, dl) => {
     const raw = f.get('url'), url = fixUrl(raw), pkg = f.get('pkg') || '', err = m => { dl.querySelector('[data-err]').textContent = m; return false; };
     if (raw.trim() && !url) return err('주소를 확인해 주세요.');
     if (!url && !pkg) return err(apps.length ? '사이트 주소나 앱 중 하나를 넣어 주세요.' : '사이트 주소를 넣어 주세요.');
     put({ id: q?.id || rid('quick'), cat: 'quick', at: q?.at || Date.now(), title: f.get('title').trim(), ...(url ? { url, ...(f.get('br') ? { br: f.get('br') } : {}) } : { pkg }) });
   });
+  d.querySelector('[data-us]')?.addEventListener('click', () => openWeb('https://cywc3.github.io/jjam/aagag.user.js', webPkg(q)));
   d.querySelector('[data-rm]')?.addEventListener('click', () => { d.remove(); del(q.id); render(); H.toast(`${q.title} 바로가기를 지웠어요`, '되돌리기', () => { put(q); render(); }); });
 }
 function bind() {
