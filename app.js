@@ -978,10 +978,15 @@ async function loadGamePass() {
 // 목록 하나씩 도착하는 대로 그리기 (점진 로딩)
 const fnMemo = {};
 const fnCall = src => (fnMemo[src] ||= fnCallRaw(src).catch(e => { delete fnMemo[src]; throw e; }));
-const fnCallRaw = async src => {
+// 함수가 가끔 한도 초과 등으로 실패하면 잠깐 뒤 한 번 더 부르고, 그래도 안 되면 실제 이유를 보여 줌
+const fnCallRaw = async (src, retry = 1) => {
   const { data, error } = await sb.functions.invoke(`${GAMEPASS_FN || 'gamepass'}?src=${src}`, { method: 'GET' });
-  if (error || !data || data.error) throw new Error((data && data.error) || (error && error.message) || '응답 없음');
-  return data;
+  if (!error && data && !data.error) return data;
+  let why = (data && data.error) || '';
+  if (!why && error?.context) { try { const b = await error.context.clone().json(); why = b?.error || b?.msg || b?.message || ''; } catch (e) { try { why = (await error.context.text()).slice(0, 120); } catch (x) { } } }
+  const st = error?.context?.status;
+  if (retry > 0 && !/unknown|site=|키를|key/i.test(why)) { await new Promise(f => setTimeout(f, 1500)); return fnCallRaw(src, retry - 1); }
+  throw new Error(why ? `${why}${st ? ` (${st})` : ''}` : st ? `서버 응답 ${st} — 잠시 뒤 ↻를 눌러 주세요` : (error?.message || '응답 없음'));
 };
 const ymdOff = (months) => { const d = new Date(); d.setMonth(d.getMonth() - months); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
 const rawgItem = x => ({

@@ -103,7 +103,9 @@ const netflixTsv = () => cached('nf', 12 * 3600e3, async () => {
 const KINO_CH = new Set(['kino', 'boxoffice', 'netflix', 'tving', 'coupangplay', 'wavve', 'disneyplus', 'watcha']);
 const kino = (ch: string) => cached('kino2:' + ch, 3600e3, async () => {
   if (!KINO_CH.has(ch)) throw new Error('unknown channel');
-  const r = await fetch(`https://kinolights.com/ranking/${ch}`, { headers: { 'User-Agent': 'Mozilla/5.0 (personal watchlist; jjam)', 'Accept-Language': 'ko-KR' } });
+  // 가끔 실패하면 한 번 더
+  let r = await fetch(`https://kinolights.com/ranking/${ch}`, { headers: { 'User-Agent': 'Mozilla/5.0 (personal watchlist; jjam)', 'Accept-Language': 'ko-KR' } }).catch(() => null);
+  if (!r?.ok) { await new Promise(f => setTimeout(f, 800)); r = await fetch(`https://kinolights.com/ranking/${ch}`, { headers: { 'User-Agent': 'Mozilla/5.0 (personal watchlist; jjam)', 'Accept-Language': 'ko-KR' } }); }
   if (!r.ok) throw new Error('kinolights ' + r.status);
   // Next.js 페이지 안의 데이터 문자열은 따옴표가 \" 로 이스케이프되어 있음
   const html = (await r.text()).replace(/\\\\"/g, '"').replace(/\\"/g, '"');
@@ -124,7 +126,8 @@ const kino = (ch: string) => cached('kino2:' + ch, 3600e3, async () => {
   }
   if (!items.length) throw new Error('kinolights: 순위를 읽지 못했어요 (페이지 구조 변경?)');
   // 순위 페이지엔 시리즈/영화 구분이 없어서 작품 페이지(12시간 캐시, '볼 수 있는 곳'과 같이 씀)에서 받아 둠
-  const kt = await kinoTitles(items.map(x => (x as { kinoId: string }).kinoId));
+  let kt: Record<string, unknown> = {};
+  try { kt = await kinoTitles(items.map(x => (x as { kinoId: string }).kinoId)); } catch { /* 종류를 못 받아도 순위는 돌려줌 (앱이 TMDB로 맞춤) */ }
   for (const x of items as { kinoId: string; type: string }[]) x.type = (kt[x.kinoId] as { kind?: string } | undefined)?.kind || '';
   return { ch, updated: new Date().toISOString(), typed: true, items };
 });
@@ -228,9 +231,13 @@ const kinoTitle = (id: string) => cached('kt3:' + id, 12 * 3600e3, async () => {
   const ep = +((h.match(/episodeCount\\*":(\d+)/) || [])[1] || 0);
   return { k: [...k], rent, soon, img, kind: ep > 0 ? 'tv' : 'movie' };
 });
+// 작품 페이지는 꽤 커서 한꺼번에 많이 열면 함수 메모리·시간 한도를 넘겨 통째로 실패함 → 6개씩, 전체 8초까지만 (못 받은 건 종류 없이)
 async function kinoTitles(ids: string[]) {
   const list = [...new Set(ids.filter(x => /^\d+$/.test(x)))].slice(0, 40), out: Record<string, unknown> = {};
-  for (let i = 0; i < list.length; i += 20) await Promise.all(list.slice(i, i + 20).map(async id => { try { out[id] = await kinoTitle(id); } catch { /* 건너뜀 */ } }));
+  const until = Date.now() + 8000;
+  let i = 0;
+  const worker = async () => { while (i < list.length && Date.now() < until) { const id = list[i++]; try { out[id] = await kinoTitle(id); } catch { /* 건너뜀 */ } } };
+  await Promise.all(Array.from({ length: 6 }, worker));
   return out;
 }
 
